@@ -1,0 +1,4 @@
+/run_bench
+/emu_test
+results.csv
+*.o
