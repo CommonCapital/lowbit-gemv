@@ -39,7 +39,11 @@ kernel unpacks those bits without becoming compute-bound.
 | CPU emulation of the kernel's exact read path + math | **pass**, kernel math matches reference to ~1e-7 |
 | Activation int8 error (RMS, with outlier stress) | 0.5–1.4% (same class as llama.cpp q8_1) |
 | Compiles for sm_75 (T4), sm_86 (RTX 30), sm_89 (RTX 40) | **yes**, 0 register spills |
-| GPU speed numbers | **pending first Kaggle run** |
+| Correctness on a real GPU (T4) | **pass**, all shapes, bit widths and configs |
+| Speed vs llama.cpp (T4, one 4096x14336 product) | int4 1.07-1.39x, int3 2.25x, int2 1.35-2.14x faster |
+| Quality vs llama.cpp (Qwen3-4B, GPTQ) | int4 slightly better, int3 better, int2 equal to q2_K |
+
+Details, method and limits: [RESULTS.md](RESULTS.md).
 
 ## Run on Kaggle (free T4)
 
@@ -56,9 +60,9 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 
 ## Limits (honest)
 
-- Quantization here is plain round-to-nearest. The kernel is the speed part.
-  Quality at 2–3 bits needs a smarter quantizer (GPTQ/AWQ-style or
-  importance-weighted) writing into the same format. That's on the roadmap.
+- `pack_weights` is plain round-to-nearest. The better quantizers (error-minimizing scales
+  and GPTQ, in `quality/`) target the same format but do not write packed weights yet.
+- There is no model loader or text generation yet, only the kernel and its benchmarks.
 - This covers batch-1 decode GEMV only. Prompt processing (GEMM) is not covered yet.
 - The per-token estimate counts weight matmuls only (no attention, norms or lm_head).
 
