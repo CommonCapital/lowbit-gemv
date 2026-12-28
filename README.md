@@ -41,7 +41,8 @@ kernel unpacks those bits without becoming compute-bound.
 | Compiles for sm_75 (T4), sm_86 (RTX 30), sm_89 (RTX 40) | **yes**, 0 register spills |
 | Correctness on a real GPU (T4) | **pass**, all shapes, bit widths and configs |
 | Speed vs llama.cpp (T4, one 4096x14336 product) | int4 1.07-1.39x, int3 2.25x, int2 1.35-2.14x faster |
-| Quality vs llama.cpp (Qwen3-4B, GPTQ) | int4 slightly better, int3 better, int2 equal to q2_K |
+| Whole-model speed vs llama.cpp (T4, Qwen3-4B) | int4 1.33-1.71x faster than Q4_K_M, int3 1.78-1.87x faster than Q3_K_M |
+| Quality vs llama.cpp (Qwen3-4B, GPTQ) | articles and chat: equal or better. **Code: clearly worse** |
 
 Details, method and limits: [RESULTS.md](RESULTS.md).
 
@@ -60,11 +61,10 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 
 ## Limits (honest)
 
-- `pack_weights` is plain round-to-nearest. The better quantizers (error-minimizing scales
-  and GPTQ, in `quality/`) target the same format but do not write packed weights yet.
-- There is no model loader or text generation yet, only the kernel and its benchmarks.
+- `pack_weights` is plain round-to-nearest. For real models use GPTQ: `quality/eval_ppl.py --export`.
+- Text generation (`run/`) supports Qwen3 models with tied embeddings only, such as 0.6B and 4B.
 - This covers batch-1 decode GEMV only. Prompt processing (GEMM) is not covered yet.
-- The per-token estimate counts weight matmuls only (no attention, norms or lm_head).
+- The per-token estimate in `run_bench` counts weight matmuls only (no attention, norms or lm_head).
 
 ## Roadmap
 
@@ -78,3 +78,13 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 
 MIT
 # lowbit-gemv
+
+## Browser interface (preview)
+
+`ui/` is a local page for planning which model fits a GPU, and later for running it. The engine
+it talks to does not exist yet, so for now it only plans, with example GPUs. The expected
+addresses are listed at the top of `ui/engine.js`.
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1 --directory ui
+```

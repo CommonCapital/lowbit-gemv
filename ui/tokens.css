@@ -1,0 +1,46 @@
+/* Signature UI tokens. No colors are chosen here: they come from the project's palette.css. */
+:root{
+  /* Text neutrals, for reading only */
+  --ink:color-mix(in srgb,var(--canvas) 7%,var(--far));
+  --muted:color-mix(in srgb,var(--ink) 74%,var(--canvas));
+
+  /* Derived shades. Add new ones here in the same way, never in a component. */
+  --well:color-mix(in srgb,var(--surface) 22%,var(--canvas));        /* inputs, code */
+  --edge:color-mix(in srgb,var(--ink) 9%,var(--surface));            /* quiet lines */
+  --control:color-mix(in srgb,var(--ink) 48%,var(--surface));        /* borders of controls */
+  --quiet:color-mix(in srgb,var(--ink) 50%,var(--canvas));           /* large inactive type only */
+  --selected:color-mix(in srgb,var(--accent) 15%,var(--surface));    /* chosen, hovered */
+  --panel:color-mix(in srgb,var(--accent) 9%,var(--surface));        /* the panel that shows a result */
+  --soft:color-mix(in srgb,var(--accent) 50%,var(--far));            /* links, live lines, focus */
+  --on-accent:var(--canvas);                                         /* or var(--ink), whichever passes */
+  --face:color-mix(in srgb,var(--accent) 16%,white);                 /* the character */
+  --feature:color-mix(in srgb,var(--accent) 10%,black);              /* its eyes and mouth */
+  --glow:color-mix(in srgb,var(--accent) 34%,transparent);
+
+  /* Type */
+  --sans:system-ui,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  --text-hero:clamp(36px,5.6vw,88px);
+  --text-title:clamp(34px,4.8vw,72px);
+  --text-list:clamp(30px,4.6vw,66px);
+  --text-lead:clamp(18px,1.5vw,21px);
+  --text-body:18px;
+  --text-ui:16px;
+  --text-small:14px;
+  --tight:-.045em;
+
+  /* Space, 4 px base */
+  --s1:4px;--s2:8px;--s3:12px;--s4:20px;--s5:32px;--s6:48px;--s7:72px;--s8:104px;--s9:140px;
+  --side:max(5vw,20px);
+  --section:clamp(92px,10vw,140px);
+  --page:1500px;
+
+  /* Shape */
+  --r-control:12px;--r-menu:18px;--r-card:22px;--r-panel:28px;--r-pill:999px;
+  --target:44px;
+
+  /* Motion */
+  --ease:cubic-bezier(.16,1,.3,1);
+  --bounce:cubic-bezier(.34,1.7,.5,1);
+  --fast:180ms;--normal:400ms;--slow:700ms;
+}

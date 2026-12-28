@@ -1,0 +1,8 @@
+/* Circuit board colors: deep blue solder mask, and the bare copper that carries the data. */
+:root{
+  color-scheme:dark;--far:white;
+  --canvas:#0E1422;
+  --surface:#1A2337;
+  --accent:#F08A55;
+  --good:#7FD6A4;--warn:#F3DC6B;--bad:#FF9CC4;
+}

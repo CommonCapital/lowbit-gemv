@@ -2,7 +2,7 @@
 """Perplexity of a Hugging Face model with its layer weights quantized.
 
 Quantizes every linear layer inside the decoder blocks. Embeddings and lm_head
-stay unquantized. Weights are dequantized back to fp16 for the forward pass, so
+stay unquantized, except with --export or --head. Weights are dequantized back to fp16 for the forward pass, so
 this measures weight quantization only, not int8 activation rounding.
 
 Configs:
@@ -10,9 +10,14 @@ Configs:
   minmax:B  mse:B  gptq:B   our format at B bits (4, 3 or 2)
   ggml:T                    a llama.cpp type (q4_0, q4_K, q3_K, q2_K, q2_0)
 
-gptq and ggml use the same calibration text (WikiText-2 train): gptq as its
-hessian, llama.cpp as its importance matrix. Scoring uses WikiText-2 test and
-optionally code (HumanEval) and instruction answers (Dolly).
+gptq and ggml use the same calibration text: gptq as its hessian, llama.cpp as
+its importance matrix. --calib-texts picks it: train (WikiText-2 train), mbpp
+(Python tasks), robots (chat, No Robots). Scoring uses WikiText-2 test and
+optionally code (HumanEval), js (HumanEval in JavaScript) and chat (Dolly).
+
+--head scores every gptq and ggml config a second time ("+head") with the tied
+embedding/lm_head quantized too: gptq to --head-bits, ggml to q6_K, the type
+llama-quantize gives it in Q4_0 and Q4_K_M files.
 
 --export F quantizes the tied embedding/lm_head too (to --head-bits, with GPTQ)
 and writes the packed model for run/qwen.cu. Needs exactly one gptq config.
@@ -74,6 +79,15 @@ def load_windows(tok, name, n, length, spread=False):
     from datasets import load_dataset
     if name == "code":
         text = "\n\n".join(r["prompt"] + r["canonical_solution"] for r in load_dataset("openai/openai_humaneval", split="test"))
+    elif name == "js":
+        text = "\n\n".join(r["prompt"] + r["canonical_solution"] for r in load_dataset("bigcode/humanevalpack", "js", split="test"))
+    elif name == "mbpp":
+        rows = load_dataset("google-research-datasets/mbpp", "full", split="train+validation+prompt+test")
+        text = "\n\n".join(f"# {r['text']}\n{r['code']}\n\n" + "\n".join(r["test_list"]) for r in rows)
+        text = text.replace("\r\n", "\n").replace("\t", "    ")
+    elif name == "robots":
+        rows = load_dataset("HuggingFaceH4/no_robots", split="train").select(range(2000))
+        text = "\n\n".join("\n".join(f"{m['role'].capitalize()}: {m['content']}" for m in r["messages"]) for r in rows)
     elif name == "chat":
         rows = load_dataset("databricks/databricks-dolly-15k", split="train[:3000]")
         text = "\n\n".join(f"User: {r['instruction']}\nAssistant: {r['response']}" for r in rows)
@@ -84,6 +98,13 @@ def load_windows(tok, name, n, length, spread=False):
     n = min(n, total)
     rows = ids[: total * length].reshape(total, length)
     return rows[torch.linspace(0, total - 1, n).long()] if spread else rows[:n]
+
+
+def load_calibration(tok, names, n, length):
+    """n windows, split evenly over the texts."""
+    parts = [load_windows(tok, t, n // len(names) + (i < n % len(names)), length, spread=True) for i, t in enumerate(names)]
+    print("calibration windows: " + ", ".join(f"{t} {len(p)}" for t, p in zip(names, parts)), flush=True)
+    return torch.cat(parts)
 
 
 @torch.no_grad()
@@ -124,24 +145,24 @@ def first_block_inputs(model, windows, device):
 
 
 @torch.no_grad()
-def apply_gptq(model, windows, device, bits, dtype, head_bits=None):
+def gptq_layer(mod, h, bits, dtype, keep=False):
+    """Quantize one layer in place. With keep, returns its packed matrix."""
+    codes = gptq_codes(mod.weight.data, h, bits)
+    parts = []
+    for i, r in enumerate(mod.weight.data.split(16384)):
+        part = [t[i * 16384:(i + 1) * 16384] for t in codes]
+        r.copy_(dequantize(*part).to(dtype))
+        if keep:
+            parts.append(pack(*part, bits))
+    return tuple(torch.cat(p) for p in zip(*parts)) if keep else None
+
+
+@torch.no_grad()
+def apply_gptq(model, windows, device, bits, dtype, keep=False):
     """Quantize block by block. Each block is calibrated on the output of the quantized blocks before it.
 
-    With head_bits, also quantizes the tied embedding/lm_head and returns all packed matrices."""
+    Returns the packed matrices (with keep) and the hessian of the lm_head."""
     packed = {}
-
-    def quantize(name, mod, h, b):
-        rows = mod.weight.data.split(16384)
-        parts = []
-        codes = gptq_codes(mod.weight.data, h, b)
-        for i, r in enumerate(rows):
-            a = i * 16384
-            r.copy_(dequantize(*(t[a:a + 16384] for t in codes)).to(dtype))
-            if head_bits:
-                parts.append(pack(*(t[a:a + 16384] for t in codes), b))
-        if head_bits:
-            packed[name] = tuple(torch.cat(p) for p in zip(*parts))
-
     xs, args, kw = first_block_inputs(model, windows, device)
     for li, block in enumerate(model.model.layers):
         mods = dict(block.named_modules())
@@ -164,19 +185,16 @@ def apply_gptq(model, windows, device, bits, dtype, head_bits=None):
         for names in INPUT_GROUPS:
             h = hess.pop(names[0])
             for n in names:
-                quantize(f"model.layers.{li}.{n}", mods[n], h, bits)
+                packed[f"model.layers.{li}.{n}"] = gptq_layer(mods[n], h, bits, dtype, keep)
             del h
         for i, x in enumerate(xs):
             y = block(x, *args, **kw)
             xs[i] = y[0] if isinstance(y, tuple) else y
-    if head_bits:
-        h = 0
-        for x in xs:
-            v = model.model.norm(x).reshape(-1, x.shape[-1]).float()
-            h = h + v.T @ v
-        del xs
-        quantize("lm_head", model.lm_head, h, head_bits)
-    return packed
+    h = 0
+    for x in xs:
+        v = model.model.norm(x).reshape(-1, x.shape[-1]).float()
+        h = h + v.T @ v
+    return packed, h
 
 
 @torch.no_grad()
@@ -194,7 +212,9 @@ def importance(model, windows, device):
                     acc[k] = acc.get(k, 0) + v
             hooks.append(mods[names[0]].register_forward_pre_hook(hook))
     for w in windows:
-        model.model(w[None].to(device), use_cache=False)
+        v = model.model(w[None].to(device), use_cache=False).last_hidden_state
+        v = (v.reshape(-1, v.shape[-1]).float() ** 2).mean(0) / len(windows)
+        acc["lm_head"] = acc.get("lm_head", 0) + v
     for h in hooks:
         h.remove()
     return {k: v.cpu() for k, v in acc.items()}
@@ -209,7 +229,10 @@ def main():
     ap.add_argument("--calib", type=int, default=64, help="calibration windows")
     ap.add_argument("--length", type=int, default=2048)
     ap.add_argument("--llama", default="llama.cpp", help="llama.cpp checkout with libggml-base built")
-    ap.add_argument("--texts", nargs="+", default=["test"], help="test (WikiText-2), code, chat")
+    ap.add_argument("--texts", nargs="+", default=["test"], help="test (WikiText-2), code, js, chat")
+    ap.add_argument("--calib-texts", nargs="+", default=["train"], help="train (WikiText-2), mbpp, robots")
+    ap.add_argument("--head", action="store_true", help="also score with the embedding/lm_head quantized")
+    ap.add_argument("--max-layers", type=int, help="keep only the first layers, to test this script quickly")
     ap.add_argument("--export", help="write the packed model here")
     ap.add_argument("--head-bits", type=int, default=4)
     ap.add_argument("--save-windows", help="write the WikiText-2 test windows for run_qwen nll")
@@ -219,6 +242,8 @@ def main():
         return check(a.check)
     if a.export and (len(a.configs) != 1 or not a.configs[0].startswith("gptq:")):
         ap.error("--export needs exactly one gptq config")
+    if a.export and a.head:
+        ap.error("--export already quantizes the embedding/lm_head")
 
     import transformers
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -226,6 +251,9 @@ def main():
     dtype = torch.float16 if device == "cuda" else torch.float32
     ver = tuple(int(x) for x in transformers.__version__.split(".")[:2])
     model = AutoModelForCausalLM.from_pretrained(a.model, **{"dtype" if ver >= (4, 56) else "torch_dtype": dtype})
+    if a.max_layers:
+        model.model.layers = model.model.layers[:a.max_layers]
+        model.config.num_hidden_layers = a.max_layers
     model = model.to(device).eval()
     tok = AutoTokenizer.from_pretrained(a.model)
     texts = {t: load_windows(tok, t, a.windows, a.length) for t in a.texts}
@@ -234,15 +262,16 @@ def main():
         import numpy as np
         w = load_windows(tok, "test", a.windows, a.length).numpy().astype(np.int32)
         np.concatenate([np.array(w.shape, np.int32), w.reshape(-1)]).tofile(a.save_windows)
-    if a.export:
-        assert model.lm_head.weight is model.model.embed_tokens.weight, "--export expects tied embeddings"
-    calib = load_windows(tok, "train", a.calib, a.length, spread=True)
+    if a.export or a.head:
+        assert model.lm_head.weight is model.model.embed_tokens.weight, "--export and --head expect tied embeddings"
+    calib = load_calibration(tok, a.calib_texts, a.calib, a.length)
 
     layers = [(n, m) for n, m in model.named_modules() if isinstance(m, torch.nn.Linear) and ".layers." in n]
     assert layers and all(m.weight.shape[1] % GROUP == 0 for _, m in layers)
     covered = {f"model.layers.{i}.{n}" for i in range(len(model.model.layers)) for g in INPUT_GROUPS for n in g}
     assert covered == {n for n, _ in layers}, "INPUT_GROUPS does not match this model"
     original = {n: m.weight.detach().cpu().clone() for n, m in layers}
+    head = model.lm_head.weight.detach().cpu().clone()
     count = sum(w.numel() for w in original.values())
     print(f"{a.model}: {len(layers)} layers quantized, {count / 1e9:.2f}B weights, {len(windows)} test and "
           f"{len(calib)} calibration windows of {a.length} tokens, {device}", flush=True)
@@ -256,18 +285,40 @@ def main():
         print(f"importance matrix: {time.time() - t0:.0f}s", flush=True)
 
     results = []
+
+    def score(cfg, bpw, t0):
+        se = ss = 0.0
+        for n, m in layers:
+            w = original[n].to(device).float()
+            se += ((m.weight.data.float() - w) ** 2).sum().item()
+            ss += (w ** 2).sum().item()
+        t1 = time.time()
+        nlls = {t: window_nll(model, w, device) for t, w in texts.items()}
+        nll = nlls[a.texts[0]]
+        r = {"config": cfg, "calib": a.calib_texts, "bpw": bpw, "ppl": math.exp(min(700, sum(nll) / len(nll))),
+             "weight_err": math.sqrt(se / ss), "nll": nll, "texts": nlls, "quantize_seconds": t1 - t0, "eval_seconds": time.time() - t1}
+        results.append(r)
+        print(f"{cfg:15s} {bpw:5.2f} bpw  ppl {r['ppl']:9.3f}  weight err {100 * r['weight_err']:5.1f}%  "
+              f"quantize {t1 - t0:.0f}s eval {r['eval_seconds']:.0f}s", flush=True)
+        if len(nlls) > 1:
+            print("           " + "  ".join(f"{t} {math.exp(sum(v) / len(v)):.3f}" for t, v in nlls.items()), flush=True)
+        with open(a.out, "w") as f:
+            json.dump({"model": a.model, "results": results}, f)
+
     for cfg in a.configs:
         t0 = time.time()
         name, _, arg = cfg.partition(":")
+        model.lm_head.weight.data.copy_(head)
         for n, m in layers:
             m.weight.data.copy_(original[n])
         bpw = 16.0
         if name == "gptq":
-            packed = apply_gptq(model, calib, device, int(arg), dtype, a.head_bits if a.export else None)
+            packed, hh = apply_gptq(model, calib, device, int(arg), dtype, bool(a.export))
             if a.export:
                 from export import write_model
+                packed["lm_head"] = gptq_layer(model.lm_head, hh, a.head_bits, dtype, True)
                 write_model(a.export, model, packed, int(arg), a.head_bits)
-                del packed
+            del packed
         elif name == "ggml":
             for n, m in layers:
                 m.weight.data.copy_(ggml.roundtrip(original[n], arg, imatrix[n]))
@@ -277,24 +328,14 @@ def main():
                 m.weight.data.copy_(QUANTIZERS[name](original[n].to(device), int(arg)))
         if name in ("gptq", *QUANTIZERS):
             bpw = int(arg) + 32 / GROUP
-        se = ss = 0.0
-        for n, m in layers:
-            w = original[n].to(device).float()
-            se += ((m.weight.data.float() - w) ** 2).sum().item()
-            ss += (w ** 2).sum().item()
-        t1 = time.time()
-        nlls = {t: window_nll(model, w, device) for t, w in texts.items()}
-        nll = nlls[a.texts[0]]
-        r = {"config": cfg, "bpw": bpw, "ppl": math.exp(min(700, sum(nll) / len(nll))), "weight_err": math.sqrt(se / ss),
-             "nll": nll, "texts": nlls, "quantize_seconds": t1 - t0, "eval_seconds": time.time() - t1}
-        results.append(r)
-        print(f"{cfg:10s} {bpw:5.2f} bpw  ppl {r['ppl']:9.3f}  weight err {100 * r['weight_err']:5.1f}%  "
-              f"quantize {t1 - t0:.0f}s eval {r['eval_seconds']:.0f}s", flush=True)
-        if len(nlls) > 1:
-            print("           " + "  ".join(f"{t} {math.exp(sum(v) / len(v)):.3f}" for t, v in nlls.items()), flush=True)
-        with open(a.out, "w") as f:
-            json.dump({"model": a.model, "results": results}, f)
-
+        score(cfg, bpw, t0)
+        if a.head and name in ("gptq", "ggml"):
+            t0 = time.time()
+            if name == "gptq":
+                gptq_layer(model.lm_head, hh, a.head_bits, dtype)
+            else:
+                model.lm_head.weight.data.copy_(ggml.roundtrip(head, "q6_K", imatrix["lm_head"]))
+            score(cfg + "+head", bpw, t0)
 
 if __name__ == "__main__":
     main()
