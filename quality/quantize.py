@@ -79,56 +79,108 @@ def quantize_mse(w, bits):
     return (_codes(g, s, m, 2 ** bits - 1) * s + m).reshape(w.shape)
 
 
-def quantize_gptq(w, hessian, bits, damp=0.01):
-    """GPTQ (Frantar et al., 2022) writing into the same format.
-
-    Quantizes columns left to right and moves each column's rounding error onto
-    the columns that are not quantized yet, using hessian = sum of x x^T over
-    calibration inputs. (s, m) of a group are fitted when the group is reached,
-    weighted by how much each column's error costs.
-    """
-    levels = 2 ** bits - 1
-    w = w.float().clone()
-    N, K = w.shape
+def _gptq_factor(hessian, damp):
+    """Upper Cholesky factor of the inverse hessian, and the mask of unused inputs."""
     h = hessian.float().clone()
-    diag = torch.arange(K, device=h.device)
+    diag = torch.arange(h.shape[0], device=h.device)
     dead = h[diag, diag] == 0
     h[dead, dead] = 1.0
-    w[:, dead] = 0.0
     mean = h[diag, diag].mean()
     for attempt in range(5):
         h[diag, diag] += damp * mean * (10 ** attempt)
         chol, info = torch.linalg.cholesky_ex(h)
         if info == 0:
-            hinv = torch.cholesky_inverse(chol)
-            del chol
-            u, info = torch.linalg.cholesky_ex(hinv, upper=True)
-            del hinv
+            u, info = torch.linalg.cholesky_ex(torch.cholesky_inverse(chol), upper=True)
             if info == 0:
-                break
-    else:
-        raise RuntimeError("hessian is not positive definite")
-    del h
+                return u, dead
+    raise RuntimeError("hessian is not positive definite")
 
-    out = torch.empty_like(w)
+
+def _gptq_rows(w, u, dead, bits):
+    levels = 2 ** bits - 1
+    w = w.float().clone()
+    w[:, dead] = 0.0
+    N, K = w.shape
+    codes = torch.empty(N, K, dtype=torch.uint8, device=w.device)
+    ss, ms = [], []
     for a in range(0, K, GROUP):
         b = a + GROUP
         ub = u[a:b, a:b]
         d = ub.diagonal()
         cur = w[:, a:b].clone()
         s, m = fit_mse(cur, bits, weight=(1.0 / d ** 2)[None])
+        ss.append(s)
+        ms.append(m)
         err = torch.empty_like(cur)
         for i in range(GROUP):
             c = cur[:, i:i + 1]
-            q = _codes(c, s, m, levels) * s + m
-            out[:, a + i:a + i + 1] = q
-            e = (c - q) / d[i]
+            q = _codes(c, s, m, levels)
+            codes[:, a + i:a + i + 1] = q.to(torch.uint8)
+            e = (c - (q * s + m)) / d[i]
             err[:, i:i + 1] = e
             if i + 1 < GROUP:
                 cur[:, i + 1:] -= e * ub[i, i + 1:]
         if b < K:
             w[:, b:] -= err @ u[a:b, b:]
-    return out
+    return codes, torch.cat(ss, 1), torch.cat(ms, 1)
+
+
+def gptq_codes(w, hessian, bits, damp=0.01, max_rows=16384):
+    """GPTQ (Frantar et al., 2022) writing into the same format.
+
+    Quantizes columns left to right and moves each column's rounding error onto
+    the columns that are not quantized yet, using hessian = sum of x x^T over
+    calibration inputs. (s, m) of a group are fitted when the group is reached,
+    weighted by how much each column's error costs. Rows are independent, so
+    large matrices are processed in chunks of rows.
+    Returns codes (N x K, uint8), scales and offsets (N x K/64).
+    """
+    u, dead = _gptq_factor(hessian, damp)
+    parts = [_gptq_rows(r, u, dead, bits) for r in w.split(max_rows)]
+    return tuple(torch.cat(p) for p in zip(*parts))
+
+
+def minmax_codes(w, bits):
+    levels = 2 ** bits - 1
+    g = w.float().reshape(-1, GROUP)
+    s, m = _minmax_params(g, levels)
+    codes = _codes(g, s, m, levels).to(torch.uint8).reshape(w.shape)
+    return codes, s.reshape(len(w), -1), m.reshape(len(w), -1)
+
+
+def dequantize(codes, s, m):
+    N, K = codes.shape
+    return (codes.reshape(N, -1, GROUP).float() * s[..., None] + m[..., None]).reshape(N, K)
+
+
+def quantize_gptq(w, hessian, bits, damp=0.01):
+    return dequantize(*gptq_codes(w, hessian, bits, damp))
+
+
+def pack(codes, s, m, bits):
+    """Pack codes into the kernel's memory layout, byte for byte like pack_weights().
+
+    Returns uint8 tensors lo, hi (empty unless 3-bit) and an fp16 tensor sm.
+    """
+    N, K = codes.shape
+    C, V = K // GROUP, 2 if bits == 4 else 1
+    hi = torch.empty(0, dtype=torch.uint8)
+    if bits == 4:
+        q = codes.reshape(N, C, 8, 2, 4)
+        lo = q[:, :, :, 0] | (q[:, :, :, 1] << 4)
+    else:
+        q = codes.reshape(N, C, 4, 4, 4)
+        lo = sum((q[:, :, :, t] & 3) << (2 * t) for t in range(4))
+        if bits == 3:
+            h = (codes >> 2).reshape(N, C, 2, 8, 4)
+            hi = sum(h[:, :, :, t] << t for t in range(8)).to(torch.uint8).reshape(-1).cpu()
+    vec = lo.to(torch.uint8).reshape(N, C, V, 16)
+    # Same order as lo_index(): 32 chunks at a time, all v=0 vectors before v=1.
+    order = torch.tensor([(c, v) for a in range(0, C, 32) for v in range(V) for c in range(a, min(a + 32, C))],
+                         device=codes.device)
+    lo = vec[:, order[:, 0], order[:, 1]].reshape(-1).cpu()
+    sm = torch.stack([s, m], -1).half().reshape(-1).cpu()
+    return lo, hi, sm
 
 
 QUANTIZERS = {"minmax": quantize_minmax, "mse": quantize_mse}

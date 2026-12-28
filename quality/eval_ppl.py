@@ -11,7 +11,11 @@ Configs:
   ggml:T                    a llama.cpp type (q4_0, q4_K, q3_K, q2_K, q2_0)
 
 gptq and ggml use the same calibration text (WikiText-2 train): gptq as its
-hessian, llama.cpp as its importance matrix. Scoring uses WikiText-2 test.
+hessian, llama.cpp as its importance matrix. Scoring uses WikiText-2 test and
+optionally code (HumanEval) and instruction answers (Dolly).
+
+--export F quantizes the tied embedding/lm_head too (to --head-bits, with GPTQ)
+and writes the packed model for run/qwen.cu. Needs exactly one gptq config.
 
   eval_ppl.py --check ./dump_pack        self-test of the quantizers
   eval_ppl.py --model M --configs fp16 gptq:4 --out r.json
@@ -24,7 +28,7 @@ import time
 
 import torch
 
-from quantize import GROUP, QUANTIZERS, quantize_gptq
+from quantize import GROUP, QUANTIZERS, dequantize, gptq_codes, minmax_codes, pack, quantize_gptq
 
 # Layers in one entry read the same input, so they share one hessian.
 INPUT_GROUPS = [["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"], ["self_attn.o_proj"],
@@ -40,7 +44,7 @@ def check(binary):
     w[2] *= 1e-3                # small weights
     w.numpy().tofile("w.f32")
     for bits in (4, 3, 2):
-        subprocess.run([binary, "w.f32", "d.f32", str(N), str(K), str(bits)], check=True)
+        subprocess.run([binary, "w.f32", "d.f32", str(N), str(K), str(bits), "p.bin"], check=True)
         ref = torch.from_file("d.f32", size=N * K, dtype=torch.float32).reshape(N, K).clone()
         mm, mse = QUANTIZERS["minmax"](w, bits), QUANTIZERS["mse"](w, bits)
         diff = (mm - ref).abs().max().item()
@@ -48,6 +52,9 @@ def check(binary):
         worse = (err(mse) > err(mm) * (1 + 1e-5) + 1e-12).sum().item()
         print(f"{bits}-bit: max |python - pack_weights| = {diff:.1e}, groups where mse is worse than minmax: {worse}")
         assert diff < 1e-6 and worse == 0
+        lo, hi, sm = pack(*minmax_codes(w, bits), bits)
+        assert lo.numpy().tobytes() + hi.numpy().tobytes() + sm.numpy().tobytes() == open("p.bin", "rb").read()
+        print(f"{bits}-bit: packed bytes are identical to pack_weights()")
 
     # GPTQ: fits the format, and lowers the output error on inputs it was not calibrated on.
     K = 512
@@ -63,9 +70,15 @@ def check(binary):
     print("CHECK PASS")
 
 
-def load_windows(tok, split, n, length, spread=False):
+def load_windows(tok, name, n, length, spread=False):
     from datasets import load_dataset
-    text = "\n\n".join(load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split=split)["text"])
+    if name == "code":
+        text = "\n\n".join(r["prompt"] + r["canonical_solution"] for r in load_dataset("openai/openai_humaneval", split="test"))
+    elif name == "chat":
+        rows = load_dataset("databricks/databricks-dolly-15k", split="train[:3000]")
+        text = "\n\n".join(f"User: {r['instruction']}\nAssistant: {r['response']}" for r in rows)
+    else:
+        text = "\n\n".join(load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split=name)["text"])
     ids = tok(text, return_tensors="pt").input_ids[0]
     total = len(ids) // length
     n = min(n, total)
@@ -111,10 +124,26 @@ def first_block_inputs(model, windows, device):
 
 
 @torch.no_grad()
-def apply_gptq(model, windows, device, bits, dtype):
-    """Quantize block by block. Each block is calibrated on the output of the quantized blocks before it."""
+def apply_gptq(model, windows, device, bits, dtype, head_bits=None):
+    """Quantize block by block. Each block is calibrated on the output of the quantized blocks before it.
+
+    With head_bits, also quantizes the tied embedding/lm_head and returns all packed matrices."""
+    packed = {}
+
+    def quantize(name, mod, h, b):
+        rows = mod.weight.data.split(16384)
+        parts = []
+        codes = gptq_codes(mod.weight.data, h, b)
+        for i, r in enumerate(rows):
+            a = i * 16384
+            r.copy_(dequantize(*(t[a:a + 16384] for t in codes)).to(dtype))
+            if head_bits:
+                parts.append(pack(*(t[a:a + 16384] for t in codes), b))
+        if head_bits:
+            packed[name] = tuple(torch.cat(p) for p in zip(*parts))
+
     xs, args, kw = first_block_inputs(model, windows, device)
-    for block in model.model.layers:
+    for li, block in enumerate(model.model.layers):
         mods = dict(block.named_modules())
         hess, hooks = {}, []
 
@@ -135,11 +164,19 @@ def apply_gptq(model, windows, device, bits, dtype):
         for names in INPUT_GROUPS:
             h = hess.pop(names[0])
             for n in names:
-                mods[n].weight.data.copy_(quantize_gptq(mods[n].weight.data, h, bits).to(dtype))
+                quantize(f"model.layers.{li}.{n}", mods[n], h, bits)
             del h
         for i, x in enumerate(xs):
             y = block(x, *args, **kw)
             xs[i] = y[0] if isinstance(y, tuple) else y
+    if head_bits:
+        h = 0
+        for x in xs:
+            v = model.model.norm(x).reshape(-1, x.shape[-1]).float()
+            h = h + v.T @ v
+        del xs
+        quantize("lm_head", model.lm_head, h, head_bits)
+    return packed
 
 
 @torch.no_grad()
@@ -172,10 +209,16 @@ def main():
     ap.add_argument("--calib", type=int, default=64, help="calibration windows")
     ap.add_argument("--length", type=int, default=2048)
     ap.add_argument("--llama", default="llama.cpp", help="llama.cpp checkout with libggml-base built")
+    ap.add_argument("--texts", nargs="+", default=["test"], help="test (WikiText-2), code, chat")
+    ap.add_argument("--export", help="write the packed model here")
+    ap.add_argument("--head-bits", type=int, default=4)
+    ap.add_argument("--save-windows", help="write the WikiText-2 test windows for run_qwen nll")
     ap.add_argument("--out", default="ppl.json")
     a = ap.parse_args()
     if a.check:
         return check(a.check)
+    if a.export and (len(a.configs) != 1 or not a.configs[0].startswith("gptq:")):
+        ap.error("--export needs exactly one gptq config")
 
     import transformers
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -185,7 +228,14 @@ def main():
     model = AutoModelForCausalLM.from_pretrained(a.model, **{"dtype" if ver >= (4, 56) else "torch_dtype": dtype})
     model = model.to(device).eval()
     tok = AutoTokenizer.from_pretrained(a.model)
-    windows = load_windows(tok, "test", a.windows, a.length)
+    texts = {t: load_windows(tok, t, a.windows, a.length) for t in a.texts}
+    windows = texts[a.texts[0]]
+    if a.save_windows:
+        import numpy as np
+        w = load_windows(tok, "test", a.windows, a.length).numpy().astype(np.int32)
+        np.concatenate([np.array(w.shape, np.int32), w.reshape(-1)]).tofile(a.save_windows)
+    if a.export:
+        assert model.lm_head.weight is model.model.embed_tokens.weight, "--export expects tied embeddings"
     calib = load_windows(tok, "train", a.calib, a.length, spread=True)
 
     layers = [(n, m) for n, m in model.named_modules() if isinstance(m, torch.nn.Linear) and ".layers." in n]
@@ -213,7 +263,11 @@ def main():
             m.weight.data.copy_(original[n])
         bpw = 16.0
         if name == "gptq":
-            apply_gptq(model, calib, device, int(arg), dtype)
+            packed = apply_gptq(model, calib, device, int(arg), dtype, a.head_bits if a.export else None)
+            if a.export:
+                from export import write_model
+                write_model(a.export, model, packed, int(arg), a.head_bits)
+                del packed
         elif name == "ggml":
             for n, m in layers:
                 m.weight.data.copy_(ggml.roundtrip(original[n], arg, imatrix[n]))
@@ -229,12 +283,15 @@ def main():
             se += ((m.weight.data.float() - w) ** 2).sum().item()
             ss += (w ** 2).sum().item()
         t1 = time.time()
-        nll = window_nll(model, windows, device)
+        nlls = {t: window_nll(model, w, device) for t, w in texts.items()}
+        nll = nlls[a.texts[0]]
         r = {"config": cfg, "bpw": bpw, "ppl": math.exp(min(700, sum(nll) / len(nll))), "weight_err": math.sqrt(se / ss),
-             "nll": nll, "quantize_seconds": t1 - t0, "eval_seconds": time.time() - t1}
+             "nll": nll, "texts": nlls, "quantize_seconds": t1 - t0, "eval_seconds": time.time() - t1}
         results.append(r)
         print(f"{cfg:10s} {bpw:5.2f} bpw  ppl {r['ppl']:9.3f}  weight err {100 * r['weight_err']:5.1f}%  "
               f"quantize {t1 - t0:.0f}s eval {r['eval_seconds']:.0f}s", flush=True)
+        if len(nlls) > 1:
+            print("           " + "  ".join(f"{t} {math.exp(sum(v) / len(v)):.3f}" for t, v in nlls.items()), flush=True)
         with open(a.out, "w") as f:
             json.dump({"model": a.model, "results": results}, f)
 

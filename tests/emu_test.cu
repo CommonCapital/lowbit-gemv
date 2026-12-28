@@ -86,8 +86,25 @@ bool run_case(int N, int K, std::mt19937& rng) {
         ss_ref += ref_true * ref_true;
         max_ref = std::max(max_ref, std::fabs(ref_true));
     }
+    // Every weight can be read back on its own.
+    constexpr int V = Fmt<BITS>::V;
+    bool codes_ok = true;
+    for (int n = 0; n < N; ++n)
+        for (int k = 0; k < K; ++k) {
+            const int c = k / CHUNK;
+            uint32_t lw[8] = {0}, hw[2] = {0, 0};
+            for (int v = 0; v < V; ++v) {
+                const uint4 u = P.lo[(size_t)n * C * V + lo_index(c, v, C, V)];
+                lw[4 * v] = u.x; lw[4 * v + 1] = u.y; lw[4 * v + 2] = u.z; lw[4 * v + 3] = u.w;
+            }
+            if (Fmt<BITS>::HI) { hw[0] = P.hi[(size_t)n * C + c].x; hw[1] = P.hi[(size_t)n * C + c].y; }
+            const __half2 h = P.sm[(size_t)n * C + c];
+            const float w = __half2float(h.x) * unpack_code<BITS>(lw, hw, k % CHUNK) + __half2float(h.y);
+            codes_ok &= std::fabs(w - P.deq[(size_t)n * K + k]) < 1e-6f;
+        }
+
     const double rel_xq = max_err_xq / max_ref, rel_true = std::sqrt(se_true / ss_ref);
-    const bool ok = rel_xq < 1e-4 && rel_true < 2e-2;
+    const bool ok = rel_xq < 1e-4 && rel_true < 2e-2 && codes_ok;
     printf("  %d-bit  N=%5d K=%5d  kernel-math max err=%.1e  int8-activation RMS err=%.2e  %s\n",
            BITS, N, K, rel_xq, rel_true, ok ? "PASS" : "FAIL");
     return ok;

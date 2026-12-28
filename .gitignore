@@ -2,3 +2,4 @@
 /emu_test
 results.csv
 *.o
+/run_qwen

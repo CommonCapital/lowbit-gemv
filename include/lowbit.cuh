@@ -148,6 +148,16 @@ LB_HD float chunk_dot(const uint32_t* lo, const uint32_t* hi, float s, float m,
     return s * (d0 * (float)s0 + d1 * (float)s1 + OFF * xerr) + m * xsum;
 }
 
+// Code of weight i (0..63) of a chunk. lo and hi as in chunk_dot.
+template <int BITS>
+LB_HD uint32_t unpack_code(const uint32_t* lo, const uint32_t* hi, int i) {
+    const int b = 8 * (i % 4);
+    if constexpr (BITS == 4) return (lo[i / 8] >> (b + 4 * (i / 4 % 2))) & 15u;
+    uint32_t q = (lo[i / 16] >> (b + 2 * (i / 4 % 4))) & 3u;
+    if constexpr (BITS == 3) q |= ((hi[i / 32] >> (b + i / 4 % 8)) & 1u) << 2;
+    return q;
+}
+
 // ---------------------------------------------------------------------------
 // Host-side quantizer / packer (round-to-nearest, min-max per group of 64).
 // ---------------------------------------------------------------------------
