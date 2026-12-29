@@ -46,7 +46,7 @@ cells += [
     cell("markdown", "## 1. Self-tests and build"),
     cell("code", '''
 run("nvcc -std=c++17 -O2 -o dump_pack quality/dump_pack.cu && python quality/eval_ppl.py --check ./dump_pack", "check.log")
-run("nvcc -std=c++17 -O3 -arch=native -o run_qwen run/qwen.cu && ls -l run_qwen", "build.log", gpu=0)
+run("nvcc -std=c++17 -O3 -arch=native -o run_qwen run/qwen.cu -lcublas && ls -l run_qwen", "build.log", gpu=0)
 from huggingface_hub import snapshot_download
 SNAP = snapshot_download(MODEL, allow_patterns=["*.json", "*.safetensors", "*.txt"])
 if not SMOKE:
@@ -56,7 +56,7 @@ nice -n 19 cmake --build build --target llama-bench llama-quantize -j 4 | tail -
 '''),
     cell("markdown", "## 2. GPTQ, packed export and quality"),
     cell("code", f'''
-Q = f"python quality/eval_ppl.py --model {{MODEL}} --texts test code chat {SIZES}"
+Q = f"python quality/eval_ppl.py --model {{MODEL}} --texts test code js chat {SIZES}"
 p4 = start(f"{{Q}} --configs gptq:4 --export int4.lbq --save-windows windows.bin --out q4.json", "gptq4.log", 0)
 p3 = start(f"{{Q}} --configs gptq:3 --export int3.lbq --out q3.json", "gptq3.log", 1)
 finish(p4, "gptq4.log"); finish(p3, "gptq3.log")
@@ -99,10 +99,10 @@ R = {}
 for f in ("base.json", "q4.json", "q3.json"):
     if os.path.exists(f): R.update({r["config"]: r for r in json.load(open(f))["results"]})
 if "fp16" in R:
-    print(f"{'config':10s}" + "".join(f"{t:>22s}" for t in ("test", "code", "chat")))
+    print(f"{'config':10s}" + "".join(f"{t:>22s}" for t in ("test", "code", "js", "chat")))
     for c, r in R.items():
         row = f"{c:10s}"
-        for t in ("test", "code", "chat"):
+        for t in ("test", "code", "js", "chat"):
             d = [x - y for x, y in zip(r["texts"][t], R["fp16"]["texts"][t])]
             row += f"{math.exp(st.mean(r['texts'][t])):9.3f} {100 * (math.exp(st.mean(d)) - 1):+6.1f}%+-{100 * st.stdev(d) / math.sqrt(len(d)):.1f}"
         print(row)

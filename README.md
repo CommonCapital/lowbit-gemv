@@ -42,17 +42,64 @@ kernel unpacks those bits without becoming compute-bound.
 | Correctness on a real GPU (T4) | **pass**, all shapes, bit widths and configs |
 | Speed vs llama.cpp (T4, one 4096x14336 product) | int4 1.07-1.39x, int3 2.25x, int2 1.35-2.14x faster |
 | Whole-model speed vs llama.cpp (T4, Qwen3-4B) | int4 1.33-1.71x faster than Q4_K_M, int3 1.78-1.87x faster than Q3_K_M |
-| Quality vs llama.cpp (Qwen3-4B, GPTQ) | articles and chat: equal or better. **Code: clearly worse** |
+| Quality vs llama.cpp (Qwen3-4B, GPTQ, mixed calibration text) | int4: better on articles, level on JavaScript, **slightly worse on Python and chat**. int3: better on articles and chat, level on code |
+| Engine and command line (T4, Qwen3-4B, real chat) | **works**: 78-84 tokens/s in int4. Prompts are read at only 65 tokens/s |
 
 Details, method and limits: [RESULTS.md](RESULTS.md).
 
-## Run on Kaggle (free T4)
+## Use it
+
+Needs an NVIDIA GPU, its driver, the [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads)
+(for `nvcc`) and Python 3.9 or newer.
+
+```bash
+pip install -e .
+```
+```bash
+lowbit build
+```
+```bash
+lowbit doctor
+```
+
+`doctor` lists anything that is missing. Then make a model, which downloads it from Hugging Face and
+compresses it. This needs PyTorch with CUDA. For Qwen3 4B it used 10 GB of GPU memory and took about
+24 minutes on a T4; running the finished 4-bit model needs about 3 GB:
+
+```bash
+pip install -e ".[compress]"
+```
+```bash
+lowbit compress qwen3-4b --bits 4
+```
+
+If your GPU is too small for that, run `kaggle_engine.ipynb` on Kaggle and copy its
+`lowbit_home/models` output into `~/.lowbit/models`. Then either talk in the terminal or open the page:
+
+```bash
+lowbit chat
+```
+```bash
+lowbit serve --open
+```
+
+`serve` answers at `http://127.0.0.1:8765`, on this computer only. Programs that speak the OpenAI chat
+format can use `http://127.0.0.1:8765/v1`. The page's Connect tab has a ready message for Claude Code
+or Codex that does the whole installation.
+
+Models: Qwen3 0.6B, 1.7B and 4B, up to 8192 tokens of conversation. When a conversation gets longer,
+the oldest messages are left out. Thinking mode is off.
+
+To test the engine without a GPU: `python3 tests/test_engine.py`. To see the page with a fake model:
+`python3 tests/test_engine.py --serve`.
+
+## Benchmark on Kaggle (free T4)
 
 1. Kaggle → Create → Notebook → File → **Import notebook** → `kaggle_bench.ipynb`
 2. Settings → Accelerator → **GPU T4 x2**
 3. Run All
 
-## Run on your own NVIDIA laptop
+## Benchmark on your own NVIDIA laptop
 
 ```bash
 nvcc -std=c++17 -O2 -arch=native -o emu_test tests/emu_test.cu && ./emu_test
@@ -63,7 +110,7 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 
 - `pack_weights` is plain round-to-nearest. For real models use GPTQ: `quality/eval_ppl.py --export`.
 - Text generation (`run/`) supports Qwen3 models with tied embeddings only, such as 0.6B and 4B.
-- This covers batch-1 decode GEMV only. Prompt processing (GEMM) is not covered yet.
+- This covers batch-1 decode GEMV only. A prompt is read one token at a time, so long prompts are slow.
 - The per-token estimate in `run_bench` counts weight matmuls only (no attention, norms or lm_head).
 
 ## Roadmap
@@ -77,14 +124,3 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 ## License
 
 MIT
-# lowbit-gemv
-
-## Browser interface (preview)
-
-`ui/` is a local page for planning which model fits a GPU, and later for running it. The engine
-it talks to does not exist yet, so for now it only plans, with example GPUs. The expected
-addresses are listed at the top of `ui/engine.js`.
-
-```bash
-python3 -m http.server 8765 --bind 127.0.0.1 --directory ui
-```

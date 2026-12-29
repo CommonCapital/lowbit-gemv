@@ -9,13 +9,14 @@ const MODELS=[
   {id:'qwen3-4b',name:'Qwen3 4B',layers:36,hidden:2560,ffn:9728,heads:32,kv:8,tied:true,text:'The model this project measures.'},
   {id:'qwen3-8b',name:'Qwen3 8B',layers:36,hidden:4096,ffn:12288,heads:32,kv:8,tied:false,text:'Smarter, and twice the size of 4B.'}]
 const VOCAB=151936,HEAD=128
-// loss: rise in perplexity of Qwen3 4B on WikiText-2, from RESULTS.md.
+// loss, code: rise in perplexity of Qwen3 4B on WikiText-2 and on Python (HumanEval), from RESULTS.md.
+// The 2-bit weights were measured on WikiText-2 only.
 // reach: share of memory speed the kernel reached on a Tesla T4 for a Llama-3-8B-shaped model.
 const FORMATS=[
-  {bits:16,reach:1,loss:0,use:'Reference only',tone:''},
-  {bits:4,reach:.96,loss:1.8,use:'Everyday use',tone:'good'},
-  {bits:3,reach:.90,loss:7,use:'When 4-bit does not fit',tone:'warn'},
-  {bits:2,reach:.86,loss:50.7,use:'Experiments only',tone:'bad'}]
+  {bits:16,reach:1,loss:0,code:0,use:'Reference only',tone:''},
+  {bits:4,reach:.96,loss:2.3,code:6.7,use:'Everyday use',tone:'good'},
+  {bits:3,reach:.90,loss:9.2,code:24.2,use:'When 4-bit does not fit',tone:'warn'},
+  {bits:2,reach:.86,loss:50.7,code:null,use:'Experiments only',tone:'bad'}]
 // Example hardware for planning without an engine. The T4 is measured. No laptop was measured, so
 // their published speeds are scaled by what the T4 really reached: 242 of its published 320 GB/s.
 const REAL=242/320
@@ -28,7 +29,9 @@ const CONTEXTS=[1024,2048,4096,8192,16384,32768]
 const weights=(m,bits)=>{
   const body=m.layers*(2*m.hidden*HEAD*(m.heads+m.kv)+3*m.hidden*m.ffn),words=VOCAB*m.hidden*(m.tied?1:2)
   return bits===16?(body+words)*2:body*(bits+.5)/8+words*4.5/8}
-const talk=(m,context)=>m.layers*2*m.kv*HEAD*context*2
+// The conversation's memory, plus the working space to read it 512 tokens at a time (see Model::load in run/qwen.cu).
+const work=(m,context)=>2*Math.max(m.ffn,m.heads*HEAD)*m.hidden+6*m.heads/m.kv*512*context+1024*(4*m.hidden+(4*m.heads+2*m.kv)*HEAD+3*m.ffn)
+const talk=(m,context)=>m.layers*2*m.kv*HEAD*context*2+work(m,context)
 const speed=(gpu,m,f)=>f.reach*gpu.bandwidth*1e9/weights(m,f.bits)
 const gb=x=>(x/GB).toFixed(1)+' GB',words=c=>c>=1000?Math.round(c*.75/100)/10+'k words':c+' words'
 
@@ -43,6 +46,8 @@ const now=()=>{
   const gpu=gpus.find(g=>g.id===plan.gpu)||gpus[0],model=MODELS.find(m=>m.id===plan.model)||MODELS[2],format=FORMATS.find(f=>f.bits===plan.bits)
   const w=weights(model,format.bits),c=talk(model,CONTEXTS[plan.context]),k=plan.keep*GB
   return {gpu,model,format,w,c,k,left:gpu.memory-w-c-k}}
+// The running model is the one on the page only if all of its choices match.
+const isRunning=s=>{const r=live?.running;return !!r&&r.model===s.model.id&&r.bits===s.format.bits&&r.context===CONTEXTS[plan.context]&&(r.gpu===undefined||r.gpu===s.gpu.id)}
 const fits=(gpu,m,bits)=>weights(m,bits)+talk(m,CONTEXTS[plan.context])+plan.keep*GB<=gpu.memory
 
 /* ---- Memory page ---- */
@@ -60,21 +65,21 @@ function render(){
   const smaller=FORMATS.find(f=>f.bits<format.bits&&f.bits>2&&fits(gpu,model,f.bits))
   $('#fit-text').textContent=ok?`${live?'On your':'With the example'} ${gpu.name}, the model takes ${gb(s.w)} of ${gb(gpu.memory)}.`:smaller?`It fits in ${smaller.bits}-bit weights. Choose them below.`:'Choose a smaller model, or a shorter conversation.'
   $('#bits').choose(FORMATS.indexOf(format))
-  $('#bits-hint').textContent=format.bits===16?'The original weights, before they are made smaller.':`${format.use}. Predicts text ${format.loss}% worse than the original${model.id==='qwen3-4b'?'':', measured on Qwen3 4B'}.`
+  $('#bits-hint').textContent=format.bits===16?'The original weights, before they are made smaller.':`${format.use}. Predicts articles ${format.loss}% worse than the original${format.code?`, and code ${format.code}% worse`:''}${model.id==='qwen3-4b'?'':', measured on Qwen3 4B'}.`
   $('#speed').textContent=ok?Math.round(tps):'0';$('#speed-label').textContent=ok?'tokens a second at most, estimated':'tokens a second until it fits'
   $('#ctx-out').textContent=`${CONTEXTS[plan.context].toLocaleString('en')} tokens, about ${words(CONTEXTS[plan.context])}`;$('#ctx').setAttribute('aria-valuetext',$('#ctx-out').textContent)
   $('#keep-out').textContent=plan.keep.toFixed(2)+' GB';$('#keep').setAttribute('aria-valuetext',$('#keep-out').textContent)
   $('#left').textContent=ok?`${gb(s.left)} left over.`:`${gb(-s.left)} too much.`;$('#left').className=ok?'':'state-bad'
   $('#board').setAttribute('aria-label',`Memory of the ${gpu.name}: ${gb(s.w)} model, ${gb(s.c)} conversation, ${gb(s.k)} kept free, ${ok?gb(s.left)+' unused':gb(-s.left)+' too much'}.`)
   // The main action always says what it will do.
-  const start=$('#start'),same=running&&running.model===model.id&&running.bits===format.bits
-  start.disabled=busy||(!!live&&!same&&(!ok||format.bits===16||!model.tied))
-  start.textContent=!live?'Connect a GPU':same?'Stop the model':running?`Switch to ${model.name}`:`Start ${model.name}`
-  $('#start-hint').textContent=busy?'Loading the model into the GPU.':!live?'':same?'Running now.':!ok?'It does not fit yet.':format.bits===16?'The engine runs 4, 3 and 2-bit weights.':!model.tied?'The text generator does not support this model yet.':''
+  const start=$('#start'),same=isRunning(s),long=live&&CONTEXTS[plan.context]>live.max_context,made=!live?.models||live.models.some(m=>m.id===model.id&&m.bits===format.bits)
+  start.disabled=busy||(!!live&&!same&&(!ok||format.bits===16||!model.tied||long||!made))
+  start.textContent=!live?'Connect a GPU':same?'Stop the model':running?running.model===model.id&&running.bits===format.bits?'Restart with these choices':`Switch to ${model.name}`:`Start ${model.name}`
+  $('#start-hint').textContent=busy?'Loading the model into the GPU.':!live?'':same?'Running now.':!ok?'It does not fit yet.':format.bits===16?'The engine runs 4, 3 and 2-bit weights.':!model.tied?'The text generator does not support this model yet.':long?`The engine remembers up to ${live.max_context.toLocaleString('en')} tokens. Choose a shorter conversation.`:!made?`Not on this computer yet. Make it in a terminal: lowbit compress ${model.id} --bits ${format.bits}`:''
   $('#steps').innerHTML=[['#/connect','GPU',gpu.name,live?'connected':'example'],['#/models','Model',model.name,ok?'fits':'too big'],['#/','Weights',format.bits+'-bit',format.use.toLowerCase()],['#/','Conversation',CONTEXTS[plan.context].toLocaleString('en')+' tokens',gb(s.c)]].map(([to,n,v,t])=>`<a href="${to}">${n}<b>${esc(v)}</b><span>${esc(t)}</span></a>`).join('')
   $('#trade-text').textContent=`${model.name} on ${live?'your':'the example'} ${gpu.name}, in each size.`
-  $('#trade').innerHTML=FORMATS.map(f=>{const fit=fits(gpu,model,f.bits);return `<tr${f===format?' data-on':''}><th scope="row">${f.bits}-bit</th><td>${gb(weights(model,f.bits))}<small class="${fit?'':'state-bad'}">${fit?'Fits':'Does not fit'}</small></td><td>${fit?Math.round(speed(gpu,model,f))+' tokens/s':'Not possible'}</td><td>${f.loss?'+'+f.loss+'%':'None'}</td><td class="${f.tone&&'state-'+f.tone}">${f.use}</td></tr>`}).join('')
-  $('#trade-source').textContent=`Speed is an estimate, not a test of this model: memory speed of ${gpu.bandwidth} GB/s (${gpu.source||'measured on this GPU'}), times the share our kernel reached on a Tesla T4. Real text generation is slower, because attention over the conversation and the other steps are left out. Lost accuracy is the rise in perplexity of Qwen3 4B on WikiText-2, with GPTQ weights.`
+  $('#trade').innerHTML=FORMATS.map(f=>{const fit=fits(gpu,model,f.bits);return `<tr${f===format?' data-on':''}><th scope="row">${f.bits}-bit</th><td>${gb(weights(model,f.bits))}<small class="${fit?'':'state-bad'}">${fit?'Fits':'Does not fit'}</small></td><td>${fit?Math.round(speed(gpu,model,f))+' tokens/s':'Not possible'}</td><td>${f.loss?`+${f.loss}% on articles<small>${f.code?`+${f.code}% on code`:'Code not measured'}</small>`:'None'}</td><td class="${f.tone&&'state-'+f.tone}">${f.use}</td></tr>`}).join('')
+  $('#trade-source').textContent=`Speed is an estimate, not a test of this model: memory speed of ${gpu.bandwidth} GB/s (${gpu.source||'measured on this GPU'}), times the share our kernel reached on a Tesla T4. Real text generation is slower, because attention over the conversation and the other steps are left out. Lost accuracy is the rise in perplexity of Qwen3 4B with GPTQ weights, on WikiText-2 articles and HumanEval Python code.`
   renderModels();renderEngine();renderChat();board.change(s,ok?tps:0)
 }
 
@@ -139,7 +144,7 @@ function chooseModel(id){plan.model=id;const {gpu,model}=now(),best=FORMATS.find
 /* ---- Start and stop ---- */
 $('#start').onclick=async()=>{
   if(!live){location.hash='#/connect';return}
-  const s=now(),same=live.running&&live.running.model===s.model.id&&live.running.bits===s.format.bits;let error=''
+  const s=now(),same=isRunning(s);let error=''
   busy=true;render()
   try{live=await(same?engine.stop():engine.start({gpu:s.gpu.id,model:s.model.id,bits:s.format.bits,context:CONTEXTS[plan.context],keep_free:s.k}))}catch(e){error=`The engine could not do that: ${e.message}. Your choices are kept.`;await connect()}
   busy=false;render();if(error)$('#start-hint').textContent=error
@@ -151,10 +156,11 @@ let talkLog=[],writing=null
 function renderChat(){
   const on=live?.running,name=on&&MODELS.find(m=>m.id===on.model)?.name;$('#chat-text').textContent=on?`${name||on.model} in ${on.bits}-bit, running on your GPU.`:'This is an example conversation. Start a model to have your own.'
   $('#chat').innerHTML=(on||talkLog.length?talkLog:EXAMPLE).map(([who,t])=>`<li${who==='you'?' data-kind="you"':''}><span class="sr">${who==='you'?'You':'Model'}: </span>${esc(t)}</li>`).join('')
-  $('#send').disabled=!on||!!writing;$('#stop').hidden=!writing;if(!writing)$('#ask-hint').textContent=on?'Enter sends, Shift and Enter starts a new line.':live?'Start a model on the Memory page first.':'Connect a GPU first. You can already write your message.'
+  $('#send').disabled=!on||!!writing;$('#stop').hidden=!writing;$('#new').hidden=!!writing||!talkLog.length;if(!writing)$('#ask-hint').textContent=on?'Enter sends, Shift and Enter starts a new line.':live?'Start a model on the Memory page first.':'Connect a GPU first. You can already write your message.'
 }
 $('#message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#ask').requestSubmit()}}
 $('#stop').onclick=()=>writing?.abort()
+$('#new').onclick=()=>{talkLog=[];renderChat();$('#message').focus()}
 $('#ask').onsubmit=async e=>{
   e.preventDefault();const text=$('#message').value.trim();if(!text||!live?.running||writing)return
   talkLog.push(['you',text]);const sent=talkLog.map(([who,t])=>({role:who==='you'?'user':'assistant',content:t}));$('#message').value='';talkLog.push(['it','']);writing=new AbortController();$('#ask-hint').textContent='Writing.';renderChat();let error=''
@@ -169,21 +175,28 @@ let drawnGpus
 function renderEngine(){
   if(drawnGpus!==gpus){drawnGpus=gpus;$('#gpus-title').textContent=live?'Found on this computer':'Example GPUs, for planning';$('#connect-text').textContent=live?'Choose the GPU that runs your model.':'This page plans with an example GPU until the engine is running.'
     choice($('#gpus'),gpus,g=>`<button><b>${esc(g.name)}</b><span class="more"><span class="small">${gb(g.memory)}, reads ${esc(g.bandwidth)} GB a second, ${esc(g.source||'measured here')}</span></span></button>`,n=>{plan.gpu=gpus[n].id;render()},Math.max(0,gpus.findIndex(g=>g.id===plan.gpu)))
-    $('#engine').innerHTML=live?`<h2>The engine is running.</h2><p>Version ${esc(live.version)}. It found ${gpus.length} GPU${gpus.length===1?'':'s'}.</p>`:`<h2>No engine here yet.</h2><p>The engine is the program that runs models on your NVIDIA GPU and answers this page. It is still being built, so for now you can plan, but not run a model.</p><p>Your choices are saved in this browser.</p><button type="button" class="button quiet" id="retry">Look again</button>`}
+    $('#engine').innerHTML=live?`<h2>The engine is running.</h2><p>Version ${esc(live.version)}. It found ${gpus.length} GPU${gpus.length===1?'':'s'}.</p>`:`<h2>No engine here yet.</h2><p>The engine is the program that runs models on your NVIDIA GPU and answers this page. Start it in a terminal with <code>lowbit serve</code>, then open the address it prints. Until then you can plan here.</p><p>Your choices are saved in this browser.</p><button type="button" class="button quiet" id="retry">Look again</button>`}
   $('#preview').hidden=!!live;$('#preview').innerHTML='<b>Planning mode.</b> No engine is connected, so the GPU is an example and nothing is running.'
 }
 $('#engine').onclick=async e=>{if(e.target.id!=='retry')return;e.target.textContent='Looking';await connect();const b=$('#retry');if(b){b.textContent='Still not found';setTimeout(()=>b.textContent='Look again',1800)}}
 const ssh=()=>{const v=$('#host').value.trim(),ok=/^\w[\w.-]*@[\w.:-]+$/.test(v);$('#host-hint').textContent=v&&!ok?'Write it as user@address, for example you@192.168.1.20.':'';$('#ssh').textContent=`ssh -N -L 8765:127.0.0.1:8765 ${ok?v:'you@gpu-computer'}\n\nThen open http://127.0.0.1:8765`}
 $('#host').oninput=ssh;ssh();kit.copy($('#copy-ssh'),()=>$('#ssh').textContent.split('\n')[0])
-const TASK=`Set up lowbit-gemv on this computer and tell me if my GPU works with it.
+const TASK=`Install lowbit-gemv on this computer, start it, and tell me if my GPU works with it. You are inside a copy of the project.
 
 1. Run nvidia-smi. Stop and tell me if there is no NVIDIA GPU.
 2. Run nvcc --version. If it is missing, explain how to install the CUDA Toolkit for my system and wait for my OK before installing anything.
-3. In the project folder, build and run the self-test:
+3. Create a Python virtual environment in .venv, activate it, and run: pip install -e .
+4. Run: lowbit build
+5. Build and run the self-test. Every line must say PASS:
    nvcc -std=c++17 -O2 -arch=native -o emu_test tests/emu_test.cu && ./emu_test
-4. Build and run the benchmark:
-   nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_bench
-5. Show me the table. Say whether every configuration passed, and what share of memory speed the 4-bit and 3-bit rows reached.
+6. Run: lowbit doctor
+   It may only be missing a model. Fix anything else it reports.
+7. Look at the free GPU memory and ask me which model I want. "lowbit models" lists them. Making one downloads it, so tell me the download size and wait for my OK. Then run:
+   pip install -e ".[compress]"
+   lowbit compress MODEL --bits 4
+   Check that PyTorch sees the GPU first. Compressing needs much more GPU memory than running, so if it does not fit, tell me.
+8. Run: lowbit serve MODEL
+   Leave it running and give me the address it prints.
 
 Do not change any source files. If a step fails, show me the exact error.`
 const AGENTS=[['Claude Code','Paste it as your message, or keep it in CLAUDE.md.','For Claude Code'],['Codex','Paste it as your message, or keep it in AGENTS.md.','For Codex']]

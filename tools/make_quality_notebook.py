@@ -30,7 +30,7 @@ snapshot_download("{MODEL}", allow_patterns=["*.json", "*.safetensors", "*.txt"]
 import subprocess
 jobs = [["fp16", "gptq:4", "gptq:3", "gptq:2"],
         ["ggml:q4_0", "ggml:q4_K", "ggml:q3_K", "ggml:q2_K", "ggml:q2_0", "mse:4", "mse:3", "mse:2"]]
-procs = [subprocess.Popen(["python", "quality/eval_ppl.py", "--model", "{MODEL}", "--out", f"ppl{{g}}.json", "--configs", *c],
+procs = [subprocess.Popen(["python", "quality/eval_ppl.py", "--model", "{MODEL}", "--calib-texts", "train", "--out", f"ppl{{g}}.json", "--configs", *c],
                           env=dict(os.environ, CUDA_VISIBLE_DEVICES=str(g)), stdout=open(f"log{{g}}.txt", "w"), stderr=subprocess.STDOUT)
          for g, c in enumerate(jobs)]
 codes = [p.wait() for p in procs]

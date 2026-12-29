@@ -158,6 +158,31 @@ LB_HD uint32_t unpack_code(const uint32_t* lo, const uint32_t* hi, int i) {
     return q;
 }
 
+// Eight consecutive weights of a packed matrix: out[i] = W[row][8*k8 + i]. C = K / 64.
+// Eight neighbouring threads cover one chunk, so warp-wide loads and stores are contiguous.
+template <int BITS>
+LB_HD void unpack8(const uint4* lo, const uint2* hi, const __half2* sm, int C, int row, int k8, float* out) {
+    constexpr int V = Fmt<BITS>::V;
+    const int c = k8 / 8, j = k8 % 8;
+    const size_t at = (size_t)row * C;
+    const int word = BITS == 4 ? j : j / 2;   // 8 weights in a word (4-bit) or 16
+    const uint32_t lw = reinterpret_cast<const uint32_t*>(lo + at * V + lo_index(c, word / 4, C, V))[word % 4];
+    uint32_t hw = 0;
+    if constexpr (Fmt<BITS>::HI) hw = reinterpret_cast<const uint32_t*>(hi + at + c)[j / 4];
+    const float2 s = __half22float2(sm[at + c]);
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        uint32_t q;
+        if constexpr (BITS == 4) {
+            q = (lw >> (8 * (i % 4) + 4 * (i / 4))) & 15u;
+        } else {
+            q = (lw >> (8 * (i % 4) + 2 * (2 * (j % 2) + i / 4))) & 3u;
+            if constexpr (BITS == 3) q |= ((hw >> (8 * (i % 4) + 2 * (j % 4) + i / 4)) & 1u) << 2;
+        }
+        out[i] = s.x * (float)q + s.y;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Host-side quantizer / packer (round-to-nearest, min-max per group of 64).
 // ---------------------------------------------------------------------------

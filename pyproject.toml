@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lowbit-gemv"
+version = "0.1.0"
+description = "Run low-bit Qwen3 models on an NVIDIA GPU"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["tokenizers>=0.20"]
+
+[project.optional-dependencies]
+compress = ["torch", "transformers", "datasets", "huggingface_hub"]
+
+[project.scripts]
+lowbit = "lowbit.cli:main"
+
+[tool.setuptools]
+packages = ["lowbit"]

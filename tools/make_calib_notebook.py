@@ -55,7 +55,7 @@ _ = snapshot_download("{MODEL}", allow_patterns=["*.json", "*.safetensors", "*.t
     cell("code", '''
 # Each GPU has its own queue. "a && b" would hide b if a fails, so use ";".
 gpu0 = start(f"{Q} {MIX} --configs fp16 gptq:4 --out mix4.json; {Q} {MIX} --configs ggml:q4_K ggml:q3_K --out mixggml.json", "gpu0.log", 0)
-gpu1 = start(f"{Q} {MIX} --configs gptq:3 --out mix3.json; {Q} --configs gptq:4 --out wiki4.json", "gpu1.log", 1)
+gpu1 = start(f"{Q} {MIX} --configs gptq:3 --out mix3.json; {Q} --calib-texts train --configs gptq:4 --out wiki4.json", "gpu1.log", 1)
 finish(gpu0); finish(gpu1)
 '''),
     cell("code", '''

@@ -103,6 +103,13 @@ bool run_case(int N, int K, std::mt19937& rng) {
             codes_ok &= std::fabs(w - P.deq[(size_t)n * K + k]) < 1e-6f;
         }
 
+    for (int n = 0; n < N; ++n)
+        for (int k8 = 0; k8 < K / 8; ++k8) {
+            float w[8];
+            unpack8<BITS>(P.lo.data(), P.hi.data(), P.sm.data(), C, n, k8, w);
+            for (int i = 0; i < 8; ++i) codes_ok &= std::fabs(w[i] - P.deq[(size_t)n * K + 8 * (size_t)k8 + i]) < 1e-6f;
+        }
+
     const double rel_xq = max_err_xq / max_ref, rel_true = std::sqrt(se_true / ss_ref);
     const bool ok = rel_xq < 1e-4 && rel_true < 2e-2 && codes_ok;
     printf("  %d-bit  N=%5d K=%5d  kernel-math max err=%.1e  int8-activation RMS err=%.2e  %s\n",

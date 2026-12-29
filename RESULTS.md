@@ -8,7 +8,7 @@ time (quality run: commit `fd36a77c`). Reproduce with `kaggle_bench.ipynb` (spee
 
 `run/qwen.cu` against `llama-bench` (commit `6a1e889f`, all layers on the GPU, CUDA built without
 VMM) on the same Tesla T4, 2026-12-28. Batch 1, starting from an empty context, 3 repetitions.
-Reproduce with `kaggle_e2e.ipynb`.
+Reproduce with `kaggle_e2e.ipynb`, which now calibrates on mixed text.
 
 | Format | Size | 128 tokens, round 1 / 2 | 512 tokens, round 1 / 2 |
 |---|---|---|---|
@@ -25,22 +25,49 @@ int3 is 1.78-1.87x faster than Q3_K_M. int3 is only 6-13% faster than our own in
 Everything slowed down in round 2, llama.cpp more than ours. Ours always ran first in a round,
 so the order may favor us; the cause was not checked. The lower end of each range is the safer claim.
 
-## Whole model: quality on three kinds of text
+## Whole model: quality on four kinds of text
 
-Rise in perplexity over fp16. +- is one standard error.
+Rise in perplexity over fp16, Qwen3-4B-Base. Lower is better. +- is one standard error.
+Every row except the last two was calibrated on the same mixed text: a third each WikiText-2 train, MBPP
+(Python) and no_robots (chat). JavaScript is not in the mix. The word table (tied embedding/lm_head)
+is compressed in every row: int4 in ours, q6_K in llama.cpp's.
+llama.cpp commit `2da0b024`, 2026-12-28. Reproduce with `kaggle_calib.ipynb`.
 
-| Format | Articles (WikiText-2) | Code (HumanEval) | Chat (Dolly) |
-|---|---|---|---|
-| llama.cpp q4_K | +2.4% +- 0.1 | **+5.4% +- 0.5** | +1.8% +- 0.1 |
-| ours int4, GPTQ | +2.1% +- 0.1 | +10.3% +- 0.7 | +1.9% +- 0.1 |
-| llama.cpp q3_K | +12.6% +- 0.3 | **+25.7% +- 1.3** | +10.8% +- 0.3 |
-| ours int3, GPTQ | **+7.3% +- 0.3** | +37.4% +- 2.0 | +9.3% +- 0.5 |
+| Format | Articles (WikiText-2) | Python (HumanEval) | JavaScript (HumanEvalPack) | Chat (Dolly) |
+|---|---|---|---|---|
+| llama.cpp q4_K | +2.9% +- 0.1 | **+5.4% +- 0.5** | +3.7% +- 0.4 | **+1.9% +- 0.1** |
+| ours int4, GPTQ | **+2.3% +- 0.1** | +6.7% +- 0.5 | +3.9% +- 0.5 | +2.3% +- 0.2 |
+| llama.cpp q3_K | +12.7% +- 0.3 | +23.7% +- 1.4 | +15.7% +- 0.8 | +11.0% +- 0.4 |
+| ours int3, GPTQ | **+9.2% +- 0.3** | +24.2% +- 1.5 | +14.7% +- 1.0 | **+9.5% +- 0.5** |
+| *ours int4, Wikipedia only* | +2.1% +- 0.1 | +10.3% +- 0.7 | +6.3% +- 0.5 | +1.9% +- 0.1 |
+| *ours int3, Wikipedia only (earlier run)* | +7.3% +- 0.3 | +37.4% +- 2.0 | not measured | +9.3% +- 0.5 |
 
-**Ours is clearly worse on code.** Two possible causes, neither tested yet: GPTQ was calibrated
-only on Wikipedia text, and our rows also store the embedding/lm_head in int4, while the
-llama.cpp rows here keep it in fp16.
+- **Wikipedia-only calibration caused most of our gap to llama.cpp on code.** Mixed text cut the int4 loss from
+  10.3% to 6.7% on Python and from 6.3% to 3.9% on JavaScript, which it never saw.
+- It costs a little elsewhere: int4 rises 0.2 points on articles and 0.4 on chat, int3 1.9 on articles.
+- The word table is not the cause: storing ours in int4 adds at most about 0.5 points (up to 0.2 for llama.cpp's q6_K).
+- int4 is still about 1 point behind q4_K on Python. Any 3-bit format, ours or theirs, loses a lot on code.
+- The code scores rest on few windows (15 Python, 17 JavaScript).
 
 The runner's loss, with int8 activations on the GPU, is within 0.003 of PyTorch on 4 windows.
+
+## Engine: chatting with Qwen3-4B
+
+`lowbit serve` over HTTP on one Tesla T4, 2026-12-29, 4096-token context, greedy answers. One run each.
+The model is the chat version, Qwen3-4B, not the Base one above. Reproduce with `kaggle_engine.ipynb`.
+
+| | int4 | int3 |
+|---|---|---|
+| Model file | 2.1 GiB | 1.7 GiB |
+| Loading | 4 s | 2 s |
+| Writing, three questions in a row | 78-84 tokens/s | 79-86 tokens/s |
+| First word, same three questions | 0.21-0.33 s | 0.21-0.34 s |
+| First word of the third, without reading ahead | 3.6 s | 4.7 s |
+| Reading a 3022-token prompt | 46 s | 44 s |
+
+Reading ahead gave the same text as reading the conversation from scratch. Making each model took
+about 24 minutes and 10.0 GiB of GPU memory. Long prompts are the main weakness: they are read one
+token at a time. This was not compared with llama.cpp.
 
 ## Speed vs llama.cpp, one 4096x14336 matrix-vector product
 
@@ -75,8 +102,10 @@ Our formats without GPTQ (error-minimizing scales only): int4 8.489, int3 10.364
 - One GPU (T4), one model for the whole-model results. No RTX laptop GPU was tested.
 - llama.cpp reads and writes fp32 vectors and its timing includes its graph runtime. Our kernel
   uses fp16 vectors and is timed directly, with the best of 8 launch configurations.
-- GPTQ and llama.cpp's importance matrix were both calibrated on WikiText-2 train, the same kind
-  of text as the test. GPTQ may benefit more from that.
+- The WikiText-2-only table above was calibrated on WikiText-2 train, the same kind of text as its
+  test, for both GPTQ and llama.cpp's importance matrix. GPTQ may benefit more from that.
+- The whole-model speed run used files calibrated on Wikipedia only. Mixed calibration keeps the
+  same size and format, but the speed run was not repeated with it.
 - Each llama.cpp type was applied to every layer. Its mixes (such as Q4_K_M) use more bits on some layers.
 - Quality was measured in PyTorch with dequantized weights, without the kernel's int8 activation
   rounding. The GPU runner, which has it, was compared on 4 article windows only.

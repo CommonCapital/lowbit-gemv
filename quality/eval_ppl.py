@@ -11,8 +11,9 @@ Configs:
   ggml:T                    a llama.cpp type (q4_0, q4_K, q3_K, q2_K, q2_0)
 
 gptq and ggml use the same calibration text: gptq as its hessian, llama.cpp as
-its importance matrix. --calib-texts picks it: train (WikiText-2 train), mbpp
-(Python tasks), robots (chat, No Robots). Scoring uses WikiText-2 test and
+its importance matrix. By default it is an even mix of train (WikiText-2 train),
+mbpp (Python tasks) and robots (chat, No Robots); with Wikipedia text alone, our
+format loses much more on code. --calib-texts changes it. Scoring uses WikiText-2 test and
 optionally code (HumanEval), js (HumanEval in JavaScript) and chat (Dolly).
 
 --head scores every gptq and ggml config a second time ("+head") with the tied
@@ -230,7 +231,8 @@ def main():
     ap.add_argument("--length", type=int, default=2048)
     ap.add_argument("--llama", default="llama.cpp", help="llama.cpp checkout with libggml-base built")
     ap.add_argument("--texts", nargs="+", default=["test"], help="test (WikiText-2), code, js, chat")
-    ap.add_argument("--calib-texts", nargs="+", default=["train"], help="train (WikiText-2), mbpp, robots")
+    ap.add_argument("--calib-texts", nargs="+", default=["train", "mbpp", "robots"],
+                    help="train (WikiText-2), mbpp, robots")
     ap.add_argument("--head", action="store_true", help="also score with the embedding/lm_head quantized")
     ap.add_argument("--max-layers", type=int, help="keep only the first layers, to test this script quickly")
     ap.add_argument("--export", help="write the packed model here")
@@ -336,6 +338,9 @@ def main():
             else:
                 model.lm_head.weight.data.copy_(ggml.roundtrip(head, "q6_K", imatrix["lm_head"]))
             score(cfg + "+head", bpw, t0)
+    if device == "cuda":
+        print(f"highest GPU memory use: {torch.cuda.max_memory_allocated() / 2**30:.1f} GB", flush=True)
+
 
 if __name__ == "__main__":
     main()

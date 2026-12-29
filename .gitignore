@@ -3,3 +3,8 @@
 results.csv
 *.o
 /run_qwen
+/run_qwen.exe
+/new_run_qwen*
+__pycache__/
+*.egg-info/
+*.lbq
