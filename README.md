@@ -1,8 +1,13 @@
 # lowbit
 
-**Makes a language model 3.6-4.4x smaller, then runs it on your own NVIDIA GPU, writing 1.3-1.7x faster than llama.cpp.**
+**LLM acceleration for NVIDIA GPUs. CUDA kernels written from scratch that write up to 1.87x faster than llama.cpp.**
 
-Measured with Qwen3 4B on a Tesla T4. The speed is 4-bit against llama.cpp's Q4_K_M. Free, open source (MIT) and fully local.
+| Qwen3 4B on a Tesla T4 | Writes faster than llama.cpp by | Smaller than the original by |
+|---|---|---|
+| **4-bit**, against Q4_K_M | **1.33-1.71x** | **3.6x** (8.05 to 2.26 GB) |
+| **3-bit**, against Q3_K_M | **1.78-1.87x** | **4.4x** (8.05 to 1.81 GB) |
+
+Same GPU, same model, 128 and 512 tokens, two rounds each. Free, open source (MIT) and fully local.
 
 ![The app shows what fits in your GPU's memory](ui/shot-memory.jpg)
 
@@ -15,16 +20,17 @@ the wait. So lowbit stores each weight in 4, 3 or 2 bits instead of 16, and its 
 that memory stays the limit: it reached **86-96% of the T4's real memory speed**
 with the matrices of an 8B-size model.
 
-## What makes it different
+## What makes it fast
 
-| | lowbit | Number |
+| | What lowbit does | Measured |
 |---|---|---|
-| **Writes faster** | One GPU program per matrix does it all: input to int8, unpack, multiply, scale. llama.cpp uses int8 too, but was slower in our test | **1.33-1.71x** Q4_K_M, **1.78-1.87x** Q3_K_M |
-| **3 bits that pay off** | Laid out so 3 bits unpack almost as cheaply as 4 | 2.25x llama.cpp's q3_K on one matrix |
+| **Fused CUDA kernel** | One GPU program per matrix does it all: input to int8, unpack, multiply, scale | One matrix: 1.07-1.39x llama.cpp in 4 bits, **2.25x** in 3 bits |
+| **Memory at full speed** | Weights are stored in the exact order the GPU reads them | **86-96%** of the T4's real memory speed |
+| **3 bits that pay off** | A layout that unpacks 3 bits almost as cheaply as 4 | **88 tokens/s**, against 50 for Q3_K_M |
+| **Tunes itself to your GPU** | Tries 8 ways to run each matrix shape and keeps the fastest | At every start |
 | **Smaller files** | Exactly 4.5, 3.5 or 2.5 bits a weight, scales included | 10% smaller than Q4_K_M, 13% than Q3_K_M |
-| **Tunes itself** | Tries 8 ways to run on your GPU for each matrix shape, and keeps the fastest | |
-| **No GPU? Still works** | Makes models and answers questions on a free GPU in your own Kaggle account | 4B model made in 24 min |
-| **Shows its losses too** | Every number has its method, and notebooks to repeat it | [RESULTS.md](RESULTS.md) |
+| **Fast prompts** | Reads up to 512 tokens at once | **2,116 tokens/s**. A 3,022-token prompt went from 46 s to 2 s |
+| **No GPU? Still works** | Runs on a free GPU in your own Kaggle account | 4B model made in 24 min |
 
 **Where llama.cpp is better:** far more models, Mac, AMD and CPU support, and faster reading of short prompts.
 We compared with llama.cpp only, not with ExLlamaV3, vLLM or TensorRT-LLM.
@@ -62,6 +68,8 @@ Not bold in either row is a tie: the gap is smaller than the error. 2-bit is for
 | llama.cpp Q4_K_M | **757** | **1,762** | 2,087 | **1,792** |
 
 In a chat, the first word came after 0.2-0.3 s, and after 2.0 s for a 3,022-token prompt.
+
+All measurements, with methods and limits: **[RESULTS.md](RESULTS.md)**.
 
 ## Models
 

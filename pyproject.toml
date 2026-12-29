@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lowbit-gemv"
 version = "0.1.0"
-description = "Run low-bit Qwen3 models on an NVIDIA GPU"
+description = "LLM acceleration for NVIDIA GPUs: low-bit Qwen3 models with custom CUDA kernels"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["tokenizers>=0.20"]

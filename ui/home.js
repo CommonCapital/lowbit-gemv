@@ -29,7 +29,7 @@ all('svg.buddy').forEach(b=>kit.buddy(b));kit.spy($('.nav nav'));kit.dotWord($('
 /* ---- The race. Tokens a second for 512 tokens, from RESULTS.md, the round with the smaller lead. ---- */
 const RACES=[[['lowbit int4',78.2],['llama.cpp Q4_0',64.4],['llama.cpp Q4_K_M',58.7]],[['lowbit int3',88.4],['llama.cpp Q3_K_M',49.6],['llama.cpp Q3_K_S',44.5]]]
 const run=()=>{const r=$('#lanes');delete r.dataset.seen;void r.offsetWidth;r.dataset.seen=''}
-const lanes=n=>{$('#lanes').innerHTML=RACES[n].map(([name,tps],i)=>`<div class="lane"${i?'':' data-ours'}><div class="lane-name"><b>${name}</b><span>${(512/tps).toFixed(1)} s</span></div><div class="lane-track"><div class="lane-ball" style="animation-duration:${(512/tps).toFixed(2)}s"><svg class="buddy" data-mood="${i?.7:1}"></svg></div></div></div>`).join('');all('#lanes .buddy').forEach(b=>kit.buddy(b))}
+const lanes=n=>{const [ours,...rest]=RACES[n];$('#lead').textContent=`Writes ${(ours[1]/rest.find(r=>r[0].endsWith('K_M'))[1]).toFixed(1)}x faster than llama.cpp.`;$('#lanes').innerHTML=RACES[n].map(([name,tps],i)=>`<div class="lane"${i?'':' data-ours'}><div class="lane-name"><b>${name}</b><span>${(512/tps).toFixed(1)} s</span></div><div class="lane-track"><div class="lane-ball" style="animation-duration:${(512/tps).toFixed(2)}s"><svg class="buddy" data-mood="${i?.7:1}"></svg></div></div></div>`).join('');all('#lanes .buddy').forEach(b=>kit.buddy(b))}
 const tabs=(group,pick)=>{const list=[...group.children];list.forEach((b,i)=>b.onclick=()=>{list.forEach((x,k)=>x.setAttribute('aria-pressed',k===i));pick(i)})}
 lanes(0);kit.seen($('#lanes'));tabs($('#race-size'),n=>{lanes(n);run()});$('#again').onclick=run;$('#again').hidden=kit.still()
 
