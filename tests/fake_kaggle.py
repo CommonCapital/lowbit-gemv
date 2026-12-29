@@ -30,6 +30,11 @@ if args[:2] == ["config", "view"]:
     print(f"Configuration values from /home/x/.kaggle\n- username: {plan.get('user', 'tester')}\n- auth_method: OAUTH\n- path: None")
     raise SystemExit
 what = args[1]
+if plan.get("expired"):  # the name is still known, and private notebooks look missing
+    fail("Authentication required to call the Kaggle API.\n    kaggle auth login" if what == "list" else f"Cannot access kernel '{args[2]}' (Permission 'kernels.get' was denied).")
+if what == "list":
+    print("No kernels found")
+    raise SystemExit
 for name in plan.get("busy", []):
     if name == what:
         fail("429 Client Error: Too Many Requests for url: https://api.kaggle.com/v1/kernels")

@@ -104,6 +104,9 @@ You sign in with that tool; lowbit never asks for, reads or stores a password or
 ```bash
 pipx install kaggle
 ```
+
+(No `pipx`? [Install it first](https://pipx.pypa.io/stable/installation/).)
+
 ```bash
 kaggle auth login
 ```
@@ -151,13 +154,9 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 - This covers batch-1 decode GEMV only. A prompt is read one token at a time, so long prompts are slow.
 - The per-token estimate in `run_bench` counts weight matmuls only (no attention, norms or lm_head).
 
-## Roadmap
+## Help wanted
 
-1. Kaggle results → tune per GPU, beat llama.cpp on the shared shape
-2. Better quantizer (error-minimizing scales, then GPTQ) and perplexity on a real model
-3. Batch 2–8 kernels (speculative decoding), then GEMM for prompts
-4. Integrate as a llama.cpp backend path / PR
-5. Per-laptop-GPU tuning tables (RTX 3050/4050/4060/4070)
+Tests on RTX laptops and on Windows, more models, and fine-tuning. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

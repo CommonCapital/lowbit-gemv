@@ -38,9 +38,10 @@ const gb=x=>(x/GB).toFixed(1)+' GB',words=c=>c>=1000?Math.round(c*.75/100)/10+'k
 // What a coding agent is asked to do.
 const TASK=`Install lowbit-gemv on this computer, start it, and tell me if my GPU works with it. You are inside a copy of the project.
 
-1. Run nvidia-smi. If there is no NVIDIA GPU, do only step 3, run lowbit serve --open, and tell me about the Kaggle page there. Never upload anything to Kaggle yourself.
+1. Run nvidia-smi. If there is no NVIDIA GPU, do step 3, then the last part, "Without an NVIDIA GPU", and nothing else.
 2. Run nvcc --version. If it is missing, explain how to install the CUDA Toolkit for my system and wait for my OK before installing anything.
 3. Create a Python virtual environment in .venv, activate it, and run: pip install -e .
+   If your commands do not share one terminal, activate it again each time, or call the programs inside .venv directly.
 4. Run: lowbit build
 5. Build and run the self-test. Every line must say PASS:
    nvcc -std=c++17 -O2 -arch=native -o emu_test tests/emu_test.cu && ./emu_test
@@ -51,6 +52,11 @@ const TASK=`Install lowbit-gemv on this computer, start it, and tell me if my GP
    lowbit compress MODEL --bits 4
    Check that PyTorch sees the GPU first. Compressing needs much more GPU memory than running, so if it does not fit, tell me.
 8. Run: lowbit serve MODEL
-   Leave it running and give me the address it prints.
+   Leave it running and give me the address it prints. If it stops when you finish, give me the command to start it again.
 
-Do not change any source files. If a step fails, show me the exact error.`
+Without an NVIDIA GPU:
+   Run: lowbit serve --open
+   Leave it running and give me the address, as in step 8. Tell me what the Kaggle page there does: it runs jobs on a GPU in my own Kaggle account.
+   It needs the kaggle command. If that is missing, tell me how to install it for my system. I sign in myself with: kaggle auth login
+
+Never upload anything to Kaggle yourself. Do not change any source files. If a step fails, show me the exact error.`

@@ -255,6 +255,16 @@ class Test(unittest.TestCase):
         self.fake.plan()
         self.assertEqual(self.follow(id)["state"], "done")
 
+    def test_a_sign_in_that_ends(self):
+        id = self.begin()
+        self.fake.plan(expired=True)
+        j = self.follow(id, 8)
+        self.assertEqual(j["state"], "queued")
+        self.assertIn("kaggle auth login --force", j["detail"])
+        self.refused("kaggle auth login", self.jobs.preview, {"kind": "check", "username": "tester"})
+        self.fake.plan()
+        self.assertEqual(self.follow(id)["state"], "done")
+
     def test_not_more_often_than_every_20_seconds(self):
         self.assertGreaterEqual(self.numbers[0], 20)
         J.EVERY = 20

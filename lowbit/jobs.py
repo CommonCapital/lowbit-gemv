@@ -88,7 +88,8 @@ def kaggle(*args, timeout=60, watch=None):
     if re.search(r"\b429\b|too many requests", text, re.I) and (code or "push error" in text.lower()):
         raise TooMany("Kaggle got too many requests and asks to wait. lowbit pauses for a few minutes", 429)
     if code and re.search(r"authentication required|must log in|\b401\b|kaggle auth login", text, re.I):
-        raise NotSignedIn("the kaggle command is not signed in. In a terminal run: kaggle auth login", 401)
+        # Without --force the tool may say "already logged-in" although Kaggle no longer accepts it.
+        raise NotSignedIn("Kaggle does not accept the sign-in of the kaggle command. In a terminal run: kaggle auth login --force", 401)
     if code:
         raise EngineError("Kaggle said: " + (tidy(text) or f"error {code}"), 502)
     return text
@@ -99,6 +100,7 @@ def signed_in():
     m = re.search(r"^- username: (\S+)\s*$", kaggle("config", "view"), re.M)
     if not m or m[1] == "None":
         raise NotSignedIn("the kaggle command is not signed in. In a terminal run: kaggle auth login", 401)
+    kaggle("kernels", "list", "--mine", "--page-size", "1")  # the name stays after a sign-in ends, so ask for something private
     return m[1]
 
 
@@ -413,6 +415,13 @@ class Jobs:
                 db.execute("UPDATE jobs SET detail=? WHERE id=?", (str(e), id))  # try again later
         except EngineError as e:
             gone = bool(re.search(r"cannot access kernel|\b40[34]\b|not found", str(e), re.I))  # and not just no internet
+            if gone:
+                try:  # Kaggle says the same when the sign-in has ended
+                    signed_in()
+                except TooMany:
+                    return self._pause()
+                except EngineError as problem:
+                    gone, e = False, problem
             with self.db() as db:
                 db.execute("UPDATE jobs SET tries=?, detail=? WHERE id=?", (j["tries"] + 1 if gone else 0, str(e), id))
             if gone and j["tries"] + 1 >= 5 or e.status == 422:
