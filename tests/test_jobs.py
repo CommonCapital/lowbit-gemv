@@ -10,6 +10,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -254,6 +255,25 @@ class Test(unittest.TestCase):
         self.assertEqual(self.follow(id, 8)["state"], "fetching")
         self.fake.plan()
         self.assertEqual(self.follow(id)["state"], "done")
+
+    def test_only_a_person_in_a_terminal_can_say_yes(self):
+        command = [sys.executable, "-m", "lowbit", "kaggle", "check", "--user", "tester"]
+        r = subprocess.run(command, input="yes\n", text=True, capture_output=True, timeout=30, cwd=HERE.parent)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("run this yourself in a terminal", r.stdout + r.stderr)
+        self.assertEqual(self.fake.calls("push"), [])
+        for answer, uploads in ("no", 0), ("yes", 1):
+            screen, inside = os.openpty()
+            p = subprocess.Popen(command, stdin=inside, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=HERE.parent)
+            os.write(screen, answer.encode() + b"\n")
+            end = time.time() + 25
+            while time.time() < end and p.poll() is None and len(self.fake.calls("push")) < 1:
+                time.sleep(.1)
+            time.sleep(.2)
+            p.terminate()
+            p.communicate()
+            os.close(screen), os.close(inside)
+            self.assertEqual(len(self.fake.calls("push")), uploads)
 
     def test_a_sign_in_that_ends(self):
         id = self.begin()

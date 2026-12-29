@@ -10,7 +10,7 @@ before you start a big one, so two people do not do the same work.
 Everything so far was measured on Kaggle's Tesla T4. The laptop speeds in the app are estimates from
 published memory speeds, times what our kernel reached on the T4.
 
-1. Follow "Use it" in the [README](README.md) up to `lowbit doctor`. It prints the memory speed of your GPU.
+1. Follow "Install" in the [README](README.md) up to `lowbit doctor`. It prints the memory speed of your GPU.
 2. Plug the laptop in, close games and videos, and run the self-test and the benchmark:
 
    ```bash
@@ -74,6 +74,7 @@ your plan and compare it with existing tools such as QLoRA before writing code.
 | `quality/` | Making models smaller, and measuring what that costs |
 | `lowbit/` | Engine, commands, local server, Kaggle jobs |
 | `ui/` | The page. Plain HTML, CSS and JavaScript, no build step |
+| `.claude/skills/`, `.agents/skills/` | The same skill for Claude Code and for Codex. Change both files together |
 | `tools/` | Scripts that write the `kaggle_*.ipynb` notebooks. Change the script, not the notebook |
 
 These tests need no GPU, no account and no internet:

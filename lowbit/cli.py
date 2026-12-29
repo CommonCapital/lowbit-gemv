@@ -262,6 +262,8 @@ def kaggle(a):
         return
     if a.action == "follow":
         return follow()
+    if not sys.stdin.isatty():  # a script or a coding agent cannot say yes for a person
+        raise EngineError("nothing was uploaded: only you can say yes to an upload, so run this yourself in a terminal", 403)
     name = a.user or input("Your Kaggle username: ")
     p = jobs.preview({"kind": a.action, "username": name, "model": a.model, "bits": a.bits, "questions": a.question, "source": a.source})
     print(f"\nThis would be uploaded to your Kaggle account as a private notebook:\n  {p['notebook']}\n"

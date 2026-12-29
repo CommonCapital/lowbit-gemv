@@ -1,167 +1,179 @@
-# lowbit-gemv
+# lowbit
 
-Fused 2/3/4-bit CUDA kernels for running local LLMs faster on memory-limited
-NVIDIA GPUs (laptop RTX 3050–4070, T4, etc.).
+**Makes a language model 3.6-4.4x smaller, then runs it on your own NVIDIA GPU, writing 1.3-1.7x faster than llama.cpp.**
 
-When a local LLM generates text, almost all of the time per token goes to
-streaming the model's weights from VRAM through a matrix-vector multiply (GEMV).
-The GPU's compute sits mostly idle and memory bandwidth is the limit. Fewer bits
-per weight means fewer bytes, which means more tokens per second, but only if the
-kernel unpacks those bits without becoming compute-bound.
+Measured with Qwen3 4B on a Tesla T4. The speed is 4-bit against llama.cpp's Q4_K_M. Free, open source (MIT) and fully local.
 
-## What's inside
+![The app shows what fits in your GPU's memory](ui/shot-memory.jpg)
 
-- **Fused single-launch kernel.** fp16 activations are quantized to int8 in
-  shared memory, low-bit weights are streamed and unpacked, int8 `dp4a` dot
-  products run, scales are applied, and an fp16 result comes out. There is no
-  separate activation-quantization kernel.
-- **dp4a-friendly bit layouts.** One AND mask yields four weights already aligned
-  with four int8 activations: 2 instructions per 4 weights at 4-bit and 2-bit.
-- **Centered-code correction.** An exact per-chunk correction term cuts the
-  activation-rounding error 2–3x at the cost of one FMA per 64 weights.
-- **Pre-shuffled memory layout.** Every warp-wide load is fully coalesced.
-- **Autotuning.** Rows-per-warp x warps-per-block are picked per GPU, shape and
-  bit-width.
-- **Honest benchmarking.** L2 cache is defeated by rotating weight copies,
-  results are compared to cuBLAS FP16 and the measured DRAM copy bandwidth, and
-  there is an optional head-to-head with llama.cpp on the identical matrix.
+## The idea
 
-| Format | Bits/weight (incl. scales) | Group size |
+To write one word piece (a token), a GPU has to read the whole model from its memory. The math is quick; the reading is
+the wait. So lowbit stores each weight in 4, 3 or 2 bits instead of 16, and its own GPU kernel unpacks them so fast
+that memory stays the limit: it reached **86-96% of the T4's real memory speed**
+with the matrices of an 8B-size model.
+
+## What makes it different
+
+| | lowbit | Number |
 |---|---|---|
-| int4 | 4.5 | 64 |
-| int3 | 3.5 | 64 |
-| int2 | 2.5 | 64 |
+| **Writes faster** | One GPU program per matrix does it all: input to int8, unpack, multiply, scale. llama.cpp uses int8 too, but was slower in our test | **1.33-1.71x** Q4_K_M, **1.78-1.87x** Q3_K_M |
+| **3 bits that pay off** | Laid out so 3 bits unpack almost as cheaply as 4 | 2.25x llama.cpp's q3_K on one matrix |
+| **Smaller files** | Exactly 4.5, 3.5 or 2.5 bits a weight, scales included | 10% smaller than Q4_K_M, 13% than Q3_K_M |
+| **Tunes itself** | Tries 8 ways to run on your GPU for each matrix shape, and keeps the fastest | |
+| **No GPU? Still works** | Makes models and answers questions on a free GPU in your own Kaggle account | 4B model made in 24 min |
+| **Shows its losses too** | Every number has its method, and notebooks to repeat it | [RESULTS.md](RESULTS.md) |
 
-## Status
+**Where llama.cpp is better:** far more models, Mac, AMD and CPU support, and faster reading of short prompts.
+We compared with llama.cpp only, not with ExLlamaV3, vLLM or TensorRT-LLM.
 
-| Check | Result |
-|---|---|
-| CPU emulation of the kernel's exact read path + math | **pass**, kernel math matches reference to ~1e-7 |
-| Activation int8 error (RMS, with outlier stress) | 0.5–1.4% (same class as llama.cpp q8_1) |
-| Compiles for sm_75 (T4), sm_86 (RTX 30), sm_89 (RTX 40) | **yes**, 0 register spills |
-| Correctness on a real GPU (T4) | **pass**, all shapes, bit widths and configs |
-| Speed vs llama.cpp (T4, one 4096x14336 product) | int4 1.07-1.39x, int3 2.25x, int2 1.35-2.14x faster |
-| Whole-model speed vs llama.cpp (T4, Qwen3-4B) | int4 1.33-1.71x faster than Q4_K_M, int3 1.78-1.87x faster than Q3_K_M |
-| Quality vs llama.cpp (Qwen3-4B, GPTQ, mixed calibration text) | int4: better on articles, level on JavaScript, **slightly worse on Python and chat**. int3: better on articles and chat, level on code |
-| Engine and command line (T4, Qwen3-4B, real chat) | **works**: 78-84 tokens/s in int4. Prompts are read at only 65 tokens/s |
+## The numbers
 
-Details, method and limits: [RESULTS.md](RESULTS.md).
+One Tesla T4 (16 GB), Qwen3 4B, 27-29 December 2026, all layers on the GPU. **Bold** is the best in its group.
+
+**Writing speed.** Tokens a second over 512 tokens, in two rounds. Ours ran first in each, which may help it.
+
+| Format | File | Round 1 | Round 2 |
+|---|---|---|---|
+| **lowbit 4-bit** | **2.26 GB** | **78.2** | **74.4** |
+| llama.cpp Q4_0 | 2.37 GB | 64.4 | 54.1 |
+| llama.cpp Q4_K_M | 2.50 GB | 58.7 | 45.6 |
+| **lowbit 3-bit** | **1.81 GB** | **88.4** | **81.2** |
+| llama.cpp Q3_K_M | 2.08 GB | 49.6 | 44.6 |
+
+**Accuracy.** How much worse the model predicts text than the 16-bit original (rise in perplexity). Lower is better.
+
+| Format | Articles | Python | JavaScript | Chat |
+|---|---|---|---|---|
+| lowbit 4-bit | **+2.3%** | +6.7% | +3.9% | +2.3% |
+| llama.cpp q4_K | +2.9% | **+5.4%** | +3.7% | **+1.9%** |
+| lowbit 3-bit | **+9.2%** | +24.2% | +14.7% | **+9.5%** |
+| llama.cpp q3_K | +12.7% | +23.7% | +15.7% | +11.0% |
+
+Not bold in either row is a tie: the gap is smaller than the error. 2-bit is for experiments only: +50.7% on articles.
+
+**Reading prompts.** Tokens a second, the first of two rounds.
+
+| Prompt tokens | 32 | 128 | 512 | 4096 |
+|---|---|---|---|---|
+| lowbit 4-bit | 325 | 1,144 | **2,116** | 1,734 |
+| llama.cpp Q4_K_M | **757** | **1,762** | 2,087 | **1,792** |
+
+In a chat, the first word came after 0.2-0.3 s, and after 2.0 s for a 3,022-token prompt.
+
+## Models
+
+| Model | Original | 4-bit | 3-bit | State |
+|---|---|---|---|---|
+| Qwen3 4B | 8.05 GB | 2.26 GB | 1.81 GB | Measured fully, 78 tokens/s |
+| Qwen3 0.6B | about 1.2 GB | 0.34 GB | 0.28 GB | Works, 348 tokens/s |
+| Qwen3 1.7B | about 3.4 GB | about 1 GB | about 0.8 GB | Supported, not tested yet |
+
+Speeds are for writing in 4 bits, over 512 tokens (4B) and 128 (0.6B). Conversations can be up to 8,192 tokens. Running the 4B model in 4 bits takes about 3 GB of GPU memory.
+
+## Install
+
+You need an NVIDIA GPU, the [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads) and Python 3.9 or newer.
+No NVIDIA GPU? Run only the first two lines, then go to [Kaggle](#no-nvidia-gpu-use-kaggle).
+
+```bash
+git clone https://github.com/CommonCapital/lowbit-gemv.git && cd lowbit-gemv
+```
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install -e .
+```
+(On Windows, activate with `.venv\Scripts\activate`.)
+
+```bash
+lowbit build && lowbit doctor
+```
+
+`doctor` names anything that is missing. Then download a model and make it smaller:
+
+```bash
+pip install -e ".[compress]" && lowbit compress qwen3-4b --bits 4
+```
+
+For the 4B model this took 24 minutes and 10 GB of GPU memory on a T4. Too much for your GPU? Take `qwen3-0.6b`, or make it on Kaggle.
 
 ## Use it
 
-Needs an NVIDIA GPU, its driver, the [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads)
-(for `nvcc`) and Python 3.9 or newer.
+**In the browser.** See what fits your GPU, start a model and chat:
 
-```bash
-pip install -e .
-```
-```bash
-lowbit build
-```
-```bash
-lowbit doctor
-```
-
-`doctor` lists anything that is missing. Then make a model, which downloads it from Hugging Face and
-compresses it. This needs PyTorch with CUDA. For Qwen3 4B it used 10 GB of GPU memory and took about
-24 minutes on a T4; running the finished 4-bit model needs about 3 GB:
-
-```bash
-pip install -e ".[compress]"
-```
-```bash
-lowbit compress qwen3-4b --bits 4
-```
-
-No NVIDIA GPU? See [Use a Kaggle GPU](#use-a-kaggle-gpu).
-
-If your GPU is too small for making models, run `kaggle_engine.ipynb` on Kaggle and copy its
-`lowbit_home/models` output into `~/.lowbit/models`. Then either talk in the terminal or open the page:
-
-```bash
-lowbit chat
-```
 ```bash
 lowbit serve --open
 ```
 
-`serve` opens the app at `http://127.0.0.1:8765/app.html`, on this computer only. The homepage is at `http://127.0.0.1:8765`. Programs that speak the OpenAI chat
-format can use `http://127.0.0.1:8765/v1`. The page's Connect tab has a ready message for Claude Code
-or Codex that does the whole installation.
-
-Models: Qwen3 0.6B, 1.7B and 4B, up to 8192 tokens of conversation. When a conversation gets longer,
-the oldest messages are left out. Thinking mode is off.
-
-To test without a GPU: `python3 tests/test_engine.py` and `python3 tests/test_jobs.py`. To see the page with a fake model:
-`python3 tests/test_engine.py --serve`.
-
-### Use a Kaggle GPU
-
-Works from any computer with Python, also without an NVIDIA GPU. Jobs run as private notebooks in your
-own Kaggle account, through [Kaggle's official command-line tool](https://github.com/Kaggle/kaggle-cli).
-You sign in with that tool; lowbit never asks for, reads or stores a password or token.
+**In the terminal:**
 
 ```bash
-pipx install kaggle
+lowbit chat qwen3-4b
 ```
 
-(No `pipx`? [Install it first](https://pipx.pypa.io/stable/installation/).)
+**With Claude Code or Codex.** Open this folder and say "set up lowbit", or type `/lowbit` in Claude Code or `$lowbit` in
+Codex. The skill is included. It installs and starts everything, and asks before it downloads a model.
 
-```bash
-kaggle auth login
-```
+**From your own programs.** While `lowbit serve` runs a model, it speaks OpenAI's chat format at `http://127.0.0.1:8765/v1`, without a key.
+
+### No NVIDIA GPU? Use Kaggle
+
+Jobs run as private notebooks in your own account, through [Kaggle's official tool](https://github.com/Kaggle/kaggle-cli).
+Install it with `pipx install kaggle`, sign in with `kaggle auth login`, then use the Kaggle page of `lowbit serve --open` or:
+
 ```bash
 lowbit kaggle check
 ```
-
-`check` is a tiny test without a GPU. `lowbit kaggle make --model qwen3-4b --bits 4` makes a model and
-leaves it in the notebook's output. `lowbit kaggle ask --source USER/NOTEBOOK --question "..."` answers
-questions with it. The Kaggle page of `lowbit serve` does the same.
-
-- Before every upload you see the exact files, and nothing is sent without your yes.
-- lowbit asks Kaggle about a job at most every 20 seconds, and goes on after a restart. Jobs are kept in `~/.lowbit/jobs.db`.
-- To cancel a job, open its notebook on Kaggle. Kaggle's own limits on GPU hours and sessions apply.
-- A job that is cut off starts again from zero: there are no checkpoints. The longest one, making the 4B model, took about 24 minutes.
-- `--kaggle-live` on `chat` and `serve` is an experiment that chats with an open Kaggle session through its
-  secret "VS Code Compatible URL". It is off by default and needs `pip install -e ".[kaggle-live]"`.
-
-Tried for real on 29 December 2026: `check`, and `make` with Qwen3 0.6B in 4-bit (7 minutes on a T4, after waiting
-for a GPU). `ask` and `--kaggle-live` were only tested without Kaggle.
-
-lowbit is not made or endorsed by Kaggle.
-
-### What uses the internet
-
-Nothing, once lowbit is installed and a model is on your computer: there is no lowbit server, account,
-or tracking, and the page loads only its own files. The browser is told to refuse anything else. These
-use the internet, and only when you start them: `lowbit compress` downloads a model and texts from Hugging
-Face, and the Kaggle features talk to Kaggle. `lowbit serve` also follows Kaggle jobs you have not finished.
-
-## Benchmark on Kaggle (free T4)
-
-1. Kaggle → Create → Notebook → File → **Import notebook** → `kaggle_bench.ipynb`
-2. Settings → Accelerator → **GPU T4 x2**
-3. Run All
-
-## Benchmark on your own NVIDIA laptop
-
 ```bash
-nvcc -std=c++17 -O2 -arch=native -o emu_test tests/emu_test.cu && ./emu_test
-nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_bench
+lowbit kaggle make --model qwen3-4b --bits 4
+```
+```bash
+lowbit kaggle ask --source USER/NOTEBOOK --question "Why is the sky blue?"
 ```
 
-## Limits (honest)
+You see every file before it is uploaded, and nothing is sent without your yes. lowbit never sees your password. Jobs use
+your weekly Kaggle GPU hours, and one that is cut off starts again from zero. lowbit is not made or endorsed by Kaggle.
 
-- `pack_weights` is plain round-to-nearest. For real models use GPTQ: `quality/eval_ppl.py --export`.
-- Text generation (`run/`) supports Qwen3 models with tied embeddings only, such as 0.6B and 4B.
-- The low-bit kernel covers batch-1 decode GEMV only. Prompts are read in batches through cuBLAS: on a T4 about as fast
-  as llama.cpp from 512 tokens on (3% faster to 14% slower), and clearly slower for short prompts. See [RESULTS.md](RESULTS.md).
-- The per-token estimate in `run_bench` counts weight matmuls only (no attention, norms or lm_head).
+### Private by design
+
+No lowbit server, account or tracking. The page works only on your computer and loads nothing from other sites. The internet
+is used only to install, to download a model, and for Kaggle jobs.
+
+## How it works
+
+| Step | Method | What it gave |
+|---|---|---|
+| Shrink | **GPTQ**: rounds weights in groups of 64 so that their errors cancel out | Loss on articles from +7.0% to **+1.8%** (4-bit), +31% to **+7.0%** (3-bit) |
+| Calibrate | **Mixed text**: a third each of articles, Python and chat | Loss on Python from +10.3% to **+6.7%** (4-bit) |
+| Write | **Fused kernel**: int8 inputs, `dp4a` products, weights stored in the order the GPU reads them | 1.07-2.25x faster than llama.cpp on one matrix |
+| Correct | An exact term for each group of 64 removes most of the int8 rounding | 2-3x less rounding error |
+| Read | **Batches** of up to 512 tokens through cuBLAS | A 3,022-token prompt from 46 s to **2.0 s** |
+
+The Shrink row was calibrated on articles only, so it differs from the accuracy table.
+
+## Tests
+
+| Test | What it checks | Result |
+|---|---|---|
+| `tests/emu_test.cu` | The kernel's math, on the CPU and on a real T4: all shapes and bit widths | All pass |
+| `tests/test_engine.py` | Engine, commands, local API, skills (15 tests) | All pass |
+| `tests/test_jobs.py` | Kaggle jobs, your yes before uploads, no outside servers (30 tests) | All pass |
+| `tests/test_kaggle.py` | The experimental live Kaggle link, `--kaggle-live` (8 tests) | All pass |
+| Real Kaggle account | `check` in 48 s, and `make` with Qwen3 0.6B in 7 min plus waiting for a GPU | Both worked |
+
+The Python tests need no GPU: `python3 tests/test_engine.py`. To repeat the measurements, import a notebook on Kaggle and choose GPU T4 x2:
+
+| Notebook | Measures |
+|---|---|
+| `kaggle_bench.ipynb` | Kernel speed on one matrix |
+| `kaggle_e2e.ipynb` | Writing speed against llama.cpp |
+| `kaggle_prompt.ipynb` | Prompt reading against llama.cpp. Needs the output of `kaggle_engine.ipynb` |
+| `kaggle_quality.ipynb`, `kaggle_calib.ipynb` | Accuracy, and the effect of the calibration text |
+| `kaggle_engine.ipynb` | Making a model and chatting with it |
+
+**Not tested yet:** RTX laptops (the app's speeds for them are estimates), Windows, and `lowbit kaggle ask` on a real account.
 
 ## Help wanted
 
-Tests on RTX laptops and on Windows, more models, and fine-tuning. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The most useful thing you can do is run it on an RTX laptop. Then: Windows, more models, and fine-tuning. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
-
-MIT
+[MIT License](LICENSE)

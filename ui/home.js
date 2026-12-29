@@ -54,6 +54,6 @@ const view=n=>{const [name,text,to]=VIEWS[n];$('#screen').href='app.html'+to;$('
 const SETUP='pip install -e .\nlowbit build\nlowbit doctor\n\n# Downloads the model and makes it smaller\npip install -e ".[compress]"\nlowbit compress qwen3-4b --bits 4\n\n'
 const WAYS=[['In your browser','Plan the memory, start a model and talk to it on a page.','Browser, from a copy of the project',SETUP+'# Starts the engine and opens the page\nlowbit serve --open'],
   ['In the terminal','Chat where you already work. Other programs can use the same engine.','Terminal, from a copy of the project',SETUP+'# Talk to it\nlowbit chat'],
-  ['With a coding agent','Claude Code or Codex does the setup and asks before it downloads anything.','Message for Claude Code or Codex',TASK]]
+  ['With a coding agent','Say "set up lowbit" in the project folder. Claude Code and Codex find the built-in skill. Or paste this message.','Message for Claude Code or Codex',TASK]]
 $('#way').innerHTML=WAYS.map(([n,t])=>`<button><b>${n}</b><span class="more"><span>${t}</span></span></button>`).join('')
 kit.radios($('#way'),n=>{$('#way-title').textContent=WAYS[n][2];$('#commands').textContent=WAYS[n][3];$('#commands').scrollTop=0});kit.copy($('#copy'),()=>$('#commands').textContent)

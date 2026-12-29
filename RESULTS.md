@@ -91,6 +91,17 @@ Tesla T4, 2026-12-29. Two rounds, ours first in each. Reproduce with `kaggle_pro
 - The loss stays the same within 0.02 per window, against reading one token at a time.
 - Ours at 32 and 128 tokens was measured in one round only.
 
+## The small model: Qwen3-0.6B
+
+Same T4 type, 2026-12-29, with the small-model version of `kaggle_prompt.ipynb` (`tools/make_prompt_notebook.py --smoke`).
+Not compared with llama.cpp.
+
+| | int4 | int3 |
+|---|---|---|
+| Weights | 0.34 GB | 0.28 GB |
+| Writing 128 tokens | 348 tokens/s | 358 tokens/s |
+| Reading 512 / 4096 tokens | 9902 / 6604 tokens/s | 9994 / 6484 tokens/s |
+
 ## Speed vs llama.cpp, one 4096x14336 matrix-vector product
 
 | Ours | us | llama.cpp | us | Ours is faster by |

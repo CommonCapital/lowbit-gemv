@@ -4,9 +4,12 @@
   python3 tests/test_engine.py            run the tests
   python3 tests/test_engine.py --serve    serve the page with the fake runner on port 8765
 """
+import contextlib
 import http.client
+import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -221,6 +224,19 @@ class Test(unittest.TestCase):
         os.environ.pop("FAKE_DELAY")
         self.start()
         self.assertEqual(self.text(self.say(user("back"))), "You said: back")
+
+    def test_skills(self):
+        from lowbit.cli import main
+        root = Path(__file__).resolve().parents[1]
+        claude, codex = ((root / d / "skills/lowbit/SKILL.md").read_text(encoding="utf-8") for d in (".claude", ".agents"))
+        self.assertEqual(claude, codex)
+        self.assertRegex(claude, r"\A---\nname: lowbit\ndescription: .{1,1000}\n---\n")
+        for model in E.MODELS:
+            self.assertIn(f"`{model}`", claude)
+        for command in set(re.findall(r"\blowbit ([a-z]+)\b(?= |`)", " ".join(re.findall(r"`[^`\n]+`|^lowbit.*$", claude, re.M)))):
+            with self.subTest(command), self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
+                main([command, "--help"])
+            self.assertEqual(e.exception.code, 0)
 
     def test_model_crash(self):
         self.start()
