@@ -6,6 +6,8 @@ Measured with Qwen3 4B on a Tesla T4. The speed is 4-bit against llama.cpp's Q4_
 
 ![The app shows what fits in your GPU's memory](ui/shot-memory.jpg)
 
+*The app on a computer without a GPU: an example card, with an estimated top speed.*
+
 ## The idea
 
 To write one word piece (a token), a GPU has to read the whole model from its memory. The math is quick; the reading is
