@@ -8,6 +8,15 @@
 //                                 models are the ones already on this computer
 //   POST /api/start               {gpu,model,bits,context,keep_free}  answers with the new state
 //   POST /api/stop                answers with the new state
+//   POST /api/kaggle              {link}  connects a Kaggle session, answers at once with the state. Its GPUs get ids like kaggle:0
+//   POST /api/kaggle/off          leaves it
+//   POST /api/make                {model,bits}  makes a model in the Kaggle session
+//                                 state.kaggle is null or {status:connecting|ready|failed,step,error,models,making:{model,bits,seconds,done,error}|null}
+//   GET  /api/jobs                jobs on the person's own Kaggle account: {installed,install,paused,jobs:[{id,notebook,settings,state,detail,result,open,link}]}
+//   POST /api/jobs/preview        {username,kind,...}  what would be uploaded: {id,digest,notebook,gpu,internet,longest,command,files}. Uploads nothing
+//   POST /api/jobs/start          {id,digest,agree:true}  uploads exactly that
+//                                 state.live is true if live Kaggle links are switched on
+//                                 state.problem says why this computer has no GPU to use, or is null
 //   POST /v1/chat/completions     OpenAI format, stream:true
 (()=>{
 /** Errors may come as text, {error:"..."} or the OpenAI form {error:{message:"..."}}. */
@@ -33,5 +42,5 @@ async function* chat(messages,signal){
     for(const line of lines){if(!line.startsWith('data:'))continue;const data=line.slice(5).trim();if(data==='[DONE]')return;const part=parse(data);if(part.error)throw Error(String(part.error.message||part.error));const text=part.choices?.[0]?.delta?.content;if(text)yield text}
   }
 }
-window.engine={state:()=>call('/api/state'),start:plan=>call('/api/start',plan),stop:()=>call('/api/stop',{}),chat}
+window.engine={state:()=>call('/api/state'),start:plan=>call('/api/start',plan),stop:()=>call('/api/stop',{}),kaggle:link=>call('/api/kaggle',{link}),leaveKaggle:()=>call('/api/kaggle/off',{}),make:(model,bits)=>call('/api/make',{model,bits}),jobs:()=>call('/api/jobs'),previewJob:job=>call('/api/jobs/preview',job),startJob:(id,digest)=>call('/api/jobs/start',{id,digest,agree:true}),forgetJob:id=>call('/api/jobs/forget',{id}),chat}
 })()

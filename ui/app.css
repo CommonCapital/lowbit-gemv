@@ -59,3 +59,14 @@ dialog{width:min(620px,calc(100vw - 32px));margin:12vh auto auto;padding:12px;bo
 }
 @media(prefers-reduced-motion:no-preference){.segments button,.options button{transition:color var(--fast),background-color var(--fast)}.fill i{transition:width var(--normal) var(--ease)}[data-page].enter{animation:page .36s var(--ease)}}
 @keyframes page{from{opacity:.15;transform:translateY(14px)}}
+
+/* ---- Kaggle ---- */
+.ways{list-style:decimal;margin:0 0 var(--s4);padding-left:1.3em;color:var(--ink);line-height:1.6}.ways li{margin-bottom:8px}#kaggle-form .field{width:100%}#kaggle-status{min-height:1.5em}
+
+/* ---- Kaggle jobs ---- */
+.job-split{align-items:start}.job-fields{margin-top:var(--s4)}.job-fields label{display:block;font-weight:600}.job-fields label+label{margin-top:var(--s3)}.job-fields .field{font-weight:400;color:var(--ink)}select.field{min-height:var(--target)}#job-setup{margin-bottom:var(--s4)}#job-setup .sheet{margin-top:var(--s3)}
+.jobs li{padding:20px 0;border-top:1px solid var(--edge)}.job-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}.jobs p{margin-top:8px;overflow-wrap:anywhere}.jobs .small{font-size:var(--text-small)}.jobs details{margin-top:12px}.answer{white-space:pre-wrap;color:var(--ink)}.job-foot{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:14px}
+summary{min-height:var(--target);display:flex;align-items:center;cursor:pointer;color:var(--ink);overflow-wrap:anywhere}summary::before{content:"+";width:1.4em;flex:none;color:var(--soft)}[open]>summary::before{content:"\2212"}
+#consent{width:min(760px,calc(100vw - 32px));margin:auto;padding:26px;max-height:calc(100dvh - 32px);overflow:auto}#consent h2{font-size:26px;line-height:1.2}#consent dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:var(--s3) 0}#consent dt{color:var(--muted)}#consent dd{margin:0;overflow-wrap:anywhere}#consent pre{max-height:40vh;overflow:auto;padding:16px;border-radius:12px;background:var(--well);font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}#consent .actions{justify-content:flex-end}
+@media(max-width:560px){#consent dl{grid-template-columns:1fr;gap:2px}#consent dd{margin-bottom:10px}#consent{padding:18px}}
+@media(max-width:360px){.app-header nav a{padding:0 6px;font-size:14px}}

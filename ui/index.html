@@ -1,15 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>lowbit: big AI, squeezed into your GPU</title>
-<meta name="description" content="lowbit makes language models smaller and runs them on your own NVIDIA GPU.">
+<meta name="description" content="lowbit makes language models smaller and runs them on your own NVIDIA GPU, or on a Kaggle one.">
 <link rel="icon" href="data:,">
-<script>/* The app lived at this address before. */if(location.hash.startsWith('#/'))location.replace('app.html'+location.hash)</script>
+<script src="old-link.js"></script>
 <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="palette.css"><link rel="stylesheet" href="components.css"><link rel="stylesheet" href="home.css"></head><body>
 <a class="skip button" href="#race">Skip the animation</a>
 <header class="nav"><a class="brand" href="#top"><svg class="buddy"></svg><b>lowbit</b></a><nav aria-label="Sections"><a href="#race">Speed</a><a href="#squeeze">Accuracy</a><a href="#app">The app</a><a href="#ways">Get started</a></nav><a class="button" href="app.html">Open lowbit</a></header>
 <main>
 <div class="story" id="top"><div class="story-view">
   <canvas tabindex="0" role="application" id="gpu" aria-label="The memory of a graphics card, with a language model inside. Arrow keys turn it, Home resets it."></canvas>
-  <div class="beat hero" data-on><h1>Big AI, squeezed into your GPU.</h1><p>lowbit makes a language model less than a third of its size, then runs it on your own NVIDIA graphics card.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div><p class="cue">Scroll to see the squeeze. Drag to turn the memory, or tap a cell.</p></div>
+  <div class="beat hero" data-on><h1>Big AI, squeezed into your GPU.</h1><p>lowbit makes a language model less than a third of its size, then runs it on your own NVIDIA graphics card, or on a free one from Kaggle.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div><p class="cue">Scroll to see the squeeze. Drag to turn the memory, or tap a cell.</p></div>
   <div class="told"><div class="beats">
       <div class="beat"><h2>The original does not fit.</h2><p>Every weight in the model takes 16 bits. With a conversation and your screen, an 8 GB card runs out of room.</p></div>
       <div class="beat"><h2>So squeeze every weight.</h2><p>lowbit rounds 16 bits down to about 4, and picks the rounding that hurts the model least.</p></div>
@@ -33,12 +33,12 @@
   <div class="tabs" id="views" role="group" aria-label="Screens"><button type="button" aria-pressed="true">Memory</button><button type="button" aria-pressed="false">Models</button><button type="button" aria-pressed="false">Connect</button></div>
   <div class="stage"><a class="screen" href="app.html" id="screen"><img src="shot-memory.jpg" width="1740" height="1088" alt=""></a></div><p class="shown" id="shown" aria-live="polite"></p><p class="fine">Real screenshots, in planning mode with an example GPU.</p></div></section>
 
-<section class="band" id="ways"><div class="section"><div class="lead"><h2>Three ways in.</h2><p>They all use the same engine, on your computer.</p></div>
+<section class="band" id="ways"><div class="section"><div class="lead"><h2>Three ways in.</h2><p>They all use the same engine, on your own GPU or your Kaggle account.</p></div>
   <div class="content picker"><div class="options" id="way" role="radiogroup" aria-label="How you want to use it"></div>
   <div class="sheet"><header><span id="way-title"></span><button type="button" class="button quiet" id="copy">Copy</button></header><pre id="commands" tabindex="0"></pre></div></div></div></section>
 
-<section class="accent-field" id="start"><div class="section split"><div><h2>Start with the card you already have.</h2></div><div><p>You need an NVIDIA GPU, the CUDA Toolkit and Python 3.9 or newer. Making the 4B model took 24 minutes and 10 GB of memory on a Tesla T4. After that it needs about 3 GB to run.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div></div></div></section>
+<section class="accent-field" id="start"><div class="section split"><div><h2>Start with the card you already have.</h2></div><div><p>You need an NVIDIA GPU, the CUDA Toolkit and Python 3.9 or newer. Making the 4B model took 24 minutes and 10 GB of memory on a Tesla T4. After that it needs about 3 GB to run.</p><p>No NVIDIA GPU? You need only Python here. <a href="app.html#/kaggle">Run it on your own Kaggle account</a>.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div></div></div></section>
 </main>
-<footer class="footer"><canvas class="dot-word"></canvas><div><span>Your conversations stay on your computer.</span><a class="link" href="#top">Back to top</a></div></footer>
+<footer class="footer"><canvas class="dot-word"></canvas><div><span>Your conversations stay on your computer, unless you send questions to your own Kaggle account.</span><a class="link" href="#top">Back to top</a></div></footer>
 <script src="kit.js"></script><script src="facts.js"></script><script src="board.js"></script><script src="home.js"></script>
 </body></html>

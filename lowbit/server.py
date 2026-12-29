@@ -10,6 +10,9 @@ from .engine import ROOT, EngineError
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2"}
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY = 4 << 20
+# The browser refuses to load or send anything beyond this computer.
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+          "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def read_messages(body):
@@ -68,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -127,12 +132,15 @@ class Handler(BaseHTTPRequestHandler):
             routes["/"] = routes["/index.html"]
         routes["/api/state"] = lambda: self.json(engine.state())
         routes["/v1/models"] = self.models
+        routes["/api/jobs"] = lambda: self.json(self.jobs().state())
         self.handle_request(routes)
 
     do_HEAD = do_GET
 
     def do_POST(self):
-        self.handle_request({"/api/start": self.start, "/api/stop": self.stop, "/v1/chat/completions": self.chat})
+        self.handle_request({"/api/start": self.start, "/api/stop": self.stop, "/api/make": self.make,
+                             "/api/kaggle": self.kaggle, "/api/kaggle/off": self.kaggle_off, "/api/jobs/preview": self.job_preview, "/api/jobs/start": self.job_start, "/api/jobs/forget": self.job_forget,
+                             "/v1/chat/completions": self.chat})
 
     def models(self):
         r = self.server.engine.state()["running"]
@@ -148,6 +156,34 @@ class Handler(BaseHTTPRequestHandler):
     def stop(self):
         self.body()
         self.json(self.server.engine.stop())
+
+    def make(self):
+        b = self.body()
+        self.json(self.server.engine.make(b.get("model"), b.get("bits")))
+
+    def jobs(self):
+        if not self.server.jobs:
+            raise EngineError("Kaggle jobs are not available here", 404)
+        return self.server.jobs
+
+    def job_preview(self):
+        self.json(self.jobs().preview(self.body()))
+
+    def job_start(self):
+        b = self.body()
+        self.json(self.jobs().start(b.get("id"), b.get("digest"), b.get("agree")))
+
+    def job_forget(self):
+        self.json(self.jobs().forget(self.body().get("id")))
+
+    def kaggle(self):
+        if not getattr(self.server.engine, "live", False):
+            raise EngineError("live Kaggle links are off. Start lowbit serve with --kaggle-live to use them", 403)
+        self.json(self.server.engine.connect(self.body().get("link", "")))
+
+    def kaggle_off(self):
+        self.body()
+        self.json(self.server.engine.disconnect())
 
     def chat(self):
         b = self.body()
@@ -206,6 +242,6 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, engine, port):
-        self.engine = engine
+    def __init__(self, engine, port, jobs=None):
+        self.engine, self.jobs = engine, jobs
         super().__init__(("127.0.0.1", port), Handler)

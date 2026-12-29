@@ -5,7 +5,7 @@
 <a class="skip button" href="#main">Skip to content</a>
 <header class="app-header">
   <a class="brand" href="index.html" aria-label="lowbit homepage"><svg class="buddy" id="mascot"></svg><b>lowbit</b></a>
-  <nav aria-label="Pages"><a href="#/">Memory</a><a href="#/models">Models</a><a href="#/chat">Chat</a><a href="#/connect">Connect</a></nav>
+  <nav aria-label="Pages"><a href="#/">Memory</a><a href="#/models">Models</a><a href="#/chat">Chat</a><a href="#/kaggle">Kaggle</a><a href="#/connect">Connect</a></nav>
   <button type="button" class="button quiet find" id="find">Search <kbd>Ctrl K</kbd></button>
 </header>
 <p class="preview" id="preview" hidden></p>
@@ -56,17 +56,38 @@
   <form id="ask"><label for="message">Your message</label><textarea class="field" id="message" rows="3"></textarea><div class="actions"><button class="button" id="send">Send</button><button type="button" class="button quiet" id="stop" hidden>Stop writing</button><button type="button" class="button quiet" id="new" hidden>New chat</button></div><p class="hint" id="ask-hint" role="status"></p></form></div>
 </section>
 
+<section data-page="/kaggle" hidden aria-labelledby="kaggle-title">
+  <div class="wrap page"><div class="lead"><h1 id="kaggle-title">Run it on your Kaggle account.</h1><p>No NVIDIA GPU here? Kaggle lends GPUs for a limited time each week. You see everything before it is uploaded.</p></div>
+    <div class="content split job-split">
+      <form id="job-form">
+        <div class="card" id="job-setup" hidden><h2>First, Kaggle's own tool.</h2><p>Run these two lines in your terminal. You sign in with Kaggle there. lowbit never sees your password or token.</p><div class="sheet"><header><span>Terminal</span><button type="button" class="button quiet" id="copy-install">Copy</button></header><pre id="install"></pre></div></div>
+        <h2 class="small-title" id="kind-title">What should it do?</h2>
+        <div class="options" id="kinds" aria-labelledby="kind-title"></div>
+        <div id="job-model" class="job-fields"><label>Model <select class="field" id="job-which"></select></label><label>Weights <select class="field" id="job-bits"><option value="4">4-bit</option><option value="3">3-bit</option><option value="2">2-bit</option></select></label></div>
+        <div id="job-ask" class="job-fields"><label>Notebook that has the model<input class="field" id="job-source" list="sources" placeholder="username/notebook-name" autocomplete="off" autocapitalize="off" spellcheck="false"></label><datalist id="sources"></datalist><label>Your questions, one on each line<textarea class="field" id="job-questions" rows="4"></textarea></label></div>
+        <div class="job-fields"><label>Your Kaggle username<input class="field" id="job-user" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="50"></label></div>
+        <div class="actions"><button class="button" id="job-preview">Show what will be uploaded</button></div><p class="hint" id="job-hint" role="status"></p>
+      </form>
+      <div><h2 class="small-title">Your jobs</h2><p class="hint" id="jobs-note" role="status"></p><ul class="jobs" id="jobs"></ul></div>
+    </div>
+    <p class="fine">lowbit is an independent project and is not made or endorsed by Kaggle. Kaggle's terms and limits apply to your account. It may ask you to verify your phone number before it allows a GPU or Internet.</p></div>
+</section>
+
 <section data-page="/connect" hidden aria-labelledby="connect-title">
   <div class="wrap page"><div class="lead"><h1 id="connect-title">Connect a GPU.</h1><p id="connect-text"></p></div>
     <div class="content picker"><div><h2 class="small-title" id="gpus-title"></h2><div class="options" id="gpus" aria-labelledby="gpus-title"></div></div>
       <div class="card" id="engine"></div></div></div>
-  <div class="band"><div class="wrap page split"><div><h2>The GPU is in another computer?</h2><p>Open a private tunnel to it. This page then talks to that machine, and nothing is opened to the internet.</p></div>
+  <div class="band" id="live" hidden><div class="wrap page split"><div><h2>A live Kaggle session.</h2><p>Kaggle lends GPUs for free, for a number of hours each week. The model runs in your own Kaggle session, and you talk to it here.</p><p>Your messages then go to your Kaggle session. This is experimental.</p></div>
+    <div><ol class="ways"><li>Open a <a href="https://www.kaggle.com/code/new" target="_blank" rel="noreferrer">new notebook on Kaggle</a>.</li><li>Choose Settings, Accelerator, <b>GPU T4 x2</b>. Turn on Internet in the session options.</li><li>To skip making a model, add a notebook that already has one with Add Input.</li><li>Choose Run, Start Session.</li><li>Choose Run, Kaggle Jupyter Server, and copy the <b>VS Code Compatible URL</b>.</li></ol>
+      <form id="kaggle-form"><label for="link">Kaggle link</label><input class="field" id="link" type="password" autocomplete="off" spellcheck="false" aria-describedby="link-hint"><p class="hint" id="link-hint">Treat it like a password: it opens your session. lowbit keeps it in memory only and sends it only to Kaggle.</p><div class="actions"><button class="button" id="kaggle-go">Connect Kaggle</button><button type="button" class="button quiet" id="kaggle-off" hidden>Disconnect</button></div><p class="hint" id="kaggle-status" role="status"></p></form></div></div></div>
+  <div><div class="wrap page split"><div><h2>The GPU is in another computer?</h2><p>Open a private tunnel to it. This page then talks to that machine, and nothing is opened to the internet.</p></div>
     <div class="sheet"><header><span>In a terminal on this computer</span><button type="button" class="button quiet" id="copy-ssh">Copy</button></header><div class="ssh"><label for="host">User and address</label><input class="field" id="host" placeholder="you@192.168.1.20" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="hint" id="host-hint" role="status"></p></div><pre id="ssh"></pre></div></div></div>
-  <div class="wrap page"><div class="lead"><h2>Let your coding agent set it up.</h2><p>Paste this into the agent, inside a copy of the project.</p></div>
-    <div class="content picker"><div class="options" id="agents" aria-label="Agent"></div><div class="sheet"><header><span id="agent-file"></span><button type="button" class="button quiet" id="copy-agent">Copy</button></header><pre id="agent-text" tabindex="0"></pre></div></div></div>
+  <div class="band"><div class="wrap page"><div class="lead"><h2>Let your coding agent set it up.</h2><p>Paste this into the agent, inside a copy of the project.</p></div>
+    <div class="content picker"><div class="options" id="agents" aria-label="Agent"></div><div class="sheet"><header><span id="agent-file"></span><button type="button" class="button quiet" id="copy-agent">Copy</button></header><pre id="agent-text" tabindex="0"></pre></div></div></div></div>
 </section>
 </main>
-<footer class="wrap foot"><span>Runs on your computer. Nothing is sent anywhere else.</span></footer>
+<footer class="wrap foot"><span>Runs on your computer. It uses the internet only when you make a model or use Kaggle.</span></footer>
+<dialog id="consent" aria-labelledby="consent-title"><h2 id="consent-title">Upload this to Kaggle?</h2><dl id="consent-facts"></dl><h3 class="small-title">The exact files</h3><div id="consent-files"></div><p class="hint" id="consent-hint" role="status"></p><div class="actions"><button type="button" class="button quiet" id="consent-no">No, go back</button><button type="button" class="button" id="consent-yes">Yes, upload and start</button></div></dialog>
 <dialog id="palette" aria-label="Search"><input class="field" id="query" type="search" role="combobox" aria-expanded="true" aria-controls="found" placeholder="Page, model or weight size" aria-label="Search pages, models and weight sizes" autocomplete="off"><ul id="found" role="listbox" aria-label="Results"></ul></dialog>
-<script src="kit.js"></script><script src="engine.js"></script><script src="facts.js"></script><script src="board.js"></script><script src="app.js"></script>
+<script src="kit.js"></script><script src="engine.js"></script><script src="facts.js"></script><script src="board.js"></script><script src="app.js"></script><script src="jobs.js"></script>
 </body></html>

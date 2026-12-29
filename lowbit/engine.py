@@ -1,5 +1,6 @@
 """Loads a model into the GPU runner (run/qwen.cu) and turns chats into tokens."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,8 @@ def runner_command():
 
 
 def list_gpus():
+    if not os.environ.get("LOWBIT_RUNNER") and not shutil.which("nvidia-smi"):
+        raise EngineError("no NVIDIA GPU found", 503)
     r = subprocess.run([*runner_command(), "info"], capture_output=True, text=True, timeout=120,
                        env=dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID"))
     gpus = []

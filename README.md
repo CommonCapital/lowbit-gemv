@@ -73,7 +73,9 @@ pip install -e ".[compress]"
 lowbit compress qwen3-4b --bits 4
 ```
 
-If your GPU is too small for that, run `kaggle_engine.ipynb` on Kaggle and copy its
+No NVIDIA GPU? See [Use a Kaggle GPU](#use-a-kaggle-gpu).
+
+If your GPU is too small for making models, run `kaggle_engine.ipynb` on Kaggle and copy its
 `lowbit_home/models` output into `~/.lowbit/models`. Then either talk in the terminal or open the page:
 
 ```bash
@@ -90,8 +92,44 @@ or Codex that does the whole installation.
 Models: Qwen3 0.6B, 1.7B and 4B, up to 8192 tokens of conversation. When a conversation gets longer,
 the oldest messages are left out. Thinking mode is off.
 
-To test the engine without a GPU: `python3 tests/test_engine.py`. To see the page with a fake model:
+To test without a GPU: `python3 tests/test_engine.py` and `python3 tests/test_jobs.py`. To see the page with a fake model:
 `python3 tests/test_engine.py --serve`.
+
+### Use a Kaggle GPU
+
+Works from any computer with Python, also without an NVIDIA GPU. Jobs run as private notebooks in your
+own Kaggle account, through [Kaggle's official command-line tool](https://github.com/Kaggle/kaggle-cli).
+You sign in with that tool; lowbit never asks for, reads or stores a password or token.
+
+```bash
+pipx install kaggle
+```
+```bash
+kaggle auth login
+```
+```bash
+lowbit kaggle check
+```
+
+`check` is a tiny test without a GPU. `lowbit kaggle make --model qwen3-4b --bits 4` makes a model and
+leaves it in the notebook's output. `lowbit kaggle ask --source USER/NOTEBOOK --question "..."` answers
+questions with it. The Kaggle page of `lowbit serve` does the same.
+
+- Before every upload you see the exact files, and nothing is sent without your yes.
+- lowbit asks Kaggle about a job at most every 20 seconds, and goes on after a restart. Jobs are kept in `~/.lowbit/jobs.db`.
+- To cancel a job, open its notebook on Kaggle. Kaggle's own limits on GPU hours and sessions apply.
+- A job that is cut off starts again from zero: there are no checkpoints. The longest one, making the 4B model, took about 24 minutes.
+- `--kaggle-live` on `chat` and `serve` is an experiment that chats with an open Kaggle session through its
+  secret "VS Code Compatible URL". It is off by default and needs `pip install -e ".[kaggle-live]"`.
+
+lowbit is not made or endorsed by Kaggle.
+
+### What uses the internet
+
+Nothing, once lowbit is installed and a model is on your computer: there is no lowbit server, account,
+or tracking, and the page loads only its own files. The browser is told to refuse anything else. These
+use the internet, and only when you start them: `lowbit compress` downloads a model and texts from Hugging
+Face, and the Kaggle features talk to Kaggle. `lowbit serve` also follows Kaggle jobs you have not finished.
 
 ## Benchmark on Kaggle (free T4)
 

@@ -38,7 +38,7 @@ const gb=x=>(x/GB).toFixed(1)+' GB',words=c=>c>=1000?Math.round(c*.75/100)/10+'k
 // What a coding agent is asked to do.
 const TASK=`Install lowbit-gemv on this computer, start it, and tell me if my GPU works with it. You are inside a copy of the project.
 
-1. Run nvidia-smi. Stop and tell me if there is no NVIDIA GPU.
+1. Run nvidia-smi. If there is no NVIDIA GPU, do only step 3, run lowbit serve --open, and tell me about the Kaggle page there. Never upload anything to Kaggle yourself.
 2. Run nvcc --version. If it is missing, explain how to install the CUDA Toolkit for my system and wait for my OK before installing anything.
 3. Create a Python virtual environment in .venv, activate it, and run: pip install -e .
 4. Run: lowbit build
