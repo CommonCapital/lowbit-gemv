@@ -63,11 +63,33 @@ The model is the chat version, Qwen3-4B, not the Base one above. Reproduce with 
 | Writing, three questions in a row | 78-84 tokens/s | 79-86 tokens/s |
 | First word, same three questions | 0.21-0.33 s | 0.21-0.34 s |
 | First word of the third, without reading ahead | 3.6 s | 4.7 s |
-| Reading a 3022-token prompt | 46 s | 44 s |
+| Reading a 3022-token prompt, one token at a time (old) | 46 s | 44 s |
+| Same prompt, read in batches (now) | 2.0 s | 2.1 s |
 
 Reading ahead gave the same text as reading the conversation from scratch. Making each model took
-about 24 minutes and 10.0 GiB of GPU memory. Long prompts are the main weakness: they are read one
-token at a time. This was not compared with llama.cpp.
+about 24 minutes and 10.0 GiB of GPU memory. Only the last row was measured with batched reading.
+
+## Reading prompts: Qwen3-4B, tokens per second
+
+Up to 512 prompt tokens are read at once: each matrix is unpacked to fp16 and multiplied with cuBLAS.
+Against `llama-bench` (commit `b20d25c0`, all layers on the GPU, CUDA built without VMM) on the same
+Tesla T4, 2026-12-29. Two rounds, ours first in each. Reproduce with `kaggle_prompt.ipynb`.
+
+| Prompt tokens, round 1 / 2 | 32 | 128 | 512 | 2048 | 4096 |
+|---|---|---|---|---|---|
+| ours int4 | 325 / - | 1144 / - | 2116 / 1909 | 1969 / 1713 | 1734 / 1506 |
+| llama.cpp Q4_0 | 683 / 926 | 1885 / 1728 | 2204 / 2010 | 2057 / 1884 | 1863 / 1745 |
+| llama.cpp Q4_K_M | 757 / 1050 | 1762 / 1665 | 2087 / 1924 | 1965 / 1795 | 1792 / 1634 |
+| ours int3 | 329 / - | 1147 / - | 2064 / 1865 | 1881 / 1701 | 1647 / 1462 |
+| llama.cpp Q3_K_M | 716 / 872 | 1753 / 1648 | 1998 / 1885 | 1873 / 1781 | 1698 / 1650 |
+
+- **We do not beat llama.cpp here.** From 512 tokens on, ours is between 3% faster and 11% slower than the
+  K_M type with the same number of bits, and 4-14% slower than Q4_0.
+- Short prompts are clearly slower: 35-39% at 128 tokens, and less than half the speed at 32. A batch
+  takes about 0.09 s however small it is, probably because every matrix is unpacked first.
+- Before, one token at a time: 92 tokens/s (int4) and 107 (int3). At 512 tokens that is about 20 times slower.
+- The loss stays the same within 0.02 per window, against reading one token at a time.
+- Ours at 32 and 128 tokens was measured in one round only.
 
 ## Speed vs llama.cpp, one 4096x14336 matrix-vector product
 
@@ -109,5 +131,5 @@ Our formats without GPTQ (error-minimizing scales only): int4 8.489, int3 10.364
 - Each llama.cpp type was applied to every layer. Its mixes (such as Q4_K_M) use more bits on some layers.
 - Quality was measured in PyTorch with dequantized weights, without the kernel's int8 activation
   rounding. The GPU runner, which has it, was compared on 4 article windows only.
-- The runner reads prompts one token at a time. Prompt speed was not compared with llama.cpp.
+- Prompts of 32 and 128 tokens were timed for ours in one round only, and prompt speed for one model and one GPU.
 - Speed varies between runs: two runs differed by up to 24% on the small attention shapes, 3% on the MLP shapes.

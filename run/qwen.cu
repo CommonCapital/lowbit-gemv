@@ -36,7 +36,7 @@ using namespace lowbit;
 constexpr int HD = 128;  // head dimension of all Qwen3 models
 constexpr int MAX_CTX = 8192;  // attention scores of all positions must fit in shared memory
 constexpr int BATCH = 512;     // most prompt tokens read at once
-constexpr int MIN_BATCH = 8;   // fewer are read one at a time
+constexpr int MIN_BATCH = 9;   // fewer are read one at a time. On a T4 with Qwen3 4B a batch wins from about 8 (int4) or 9 (int3)
 
 // ---------------------------------------------------------------------------
 // Device helpers

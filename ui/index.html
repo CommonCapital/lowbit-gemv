@@ -22,7 +22,7 @@
   <div class="tabs" id="race-size" role="group" aria-label="Weight size"><button type="button" aria-pressed="true">4-bit</button><button type="button" aria-pressed="false">3-bit</button></div>
   <div class="race" id="lanes"></div>
   <button type="button" class="button quiet" id="again">Race again</button>
-  <p class="fine">Qwen3 4B Base on a Tesla T4, 28 December 2026, against llama.cpp commit 6a1e889f. We ran two rounds and show the closer one. lowbit ran first in each round, which may help it. No laptop GPU has been tested yet, and this does not cover reading long prompts.</p></div></section>
+  <p class="fine">Qwen3 4B Base on a Tesla T4, 28 December 2026, against llama.cpp commit 6a1e889f. We ran two rounds and show the closer one. lowbit ran first in each round, which may help it. No laptop GPU has been tested yet, and this race is about writing. Reading your prompt is not faster: about level with llama.cpp for long prompts, slower for short ones.</p></div></section>
 
 <section class="band" id="squeeze"><div class="section"><div class="lead"><h2>How far would you squeeze?</h2><p>Smaller is faster, but the model starts to guess worse. Choose a size and a kind of text.</p></div>
   <div class="content toy"><div><h3 id="size-name">Weight size</h3><div class="segments" id="size" aria-labelledby="size-name"></div><h3 id="text-name">What it reads</h3><div class="segments" id="text" aria-labelledby="text-name"></div></div>

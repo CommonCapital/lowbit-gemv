@@ -125,6 +125,9 @@ questions with it. The Kaggle page of `lowbit serve` does the same.
 - `--kaggle-live` on `chat` and `serve` is an experiment that chats with an open Kaggle session through its
   secret "VS Code Compatible URL". It is off by default and needs `pip install -e ".[kaggle-live]"`.
 
+Tried for real on 29 December 2026: `check`, and `make` with Qwen3 0.6B in 4-bit (7 minutes on a T4, after waiting
+for a GPU). `ask` and `--kaggle-live` were only tested without Kaggle.
+
 lowbit is not made or endorsed by Kaggle.
 
 ### What uses the internet
@@ -151,7 +154,8 @@ nvcc -std=c++17 -O3 -arch=native -o run_bench bench/bench.cu -lcublas && ./run_b
 
 - `pack_weights` is plain round-to-nearest. For real models use GPTQ: `quality/eval_ppl.py --export`.
 - Text generation (`run/`) supports Qwen3 models with tied embeddings only, such as 0.6B and 4B.
-- This covers batch-1 decode GEMV only. A prompt is read one token at a time, so long prompts are slow.
+- The low-bit kernel covers batch-1 decode GEMV only. Prompts are read in batches through cuBLAS: on a T4 about as fast
+  as llama.cpp from 512 tokens on (3% faster to 14% slower), and clearly slower for short prompts. See [RESULTS.md](RESULTS.md).
 - The per-token estimate in `run_bench` counts weight matmuls only (no attention, norms or lm_head).
 
 ## Help wanted
