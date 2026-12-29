@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from .engine import ROOT, EngineError
 
-TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2"}
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY = 4 << 20
 

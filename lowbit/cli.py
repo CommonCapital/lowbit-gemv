@@ -174,8 +174,8 @@ def serve(a):
     try:
         if a.model:
             load(engine, a)
-        url = f"http://127.0.0.1:{a.port}"
-        print(f"The engine is running at {url}\nOnly this computer can reach it. Ctrl+C stops it.", flush=True)
+        url = f"http://127.0.0.1:{a.port}/app.html"
+        print(f"The engine is running. Open {url}\nOnly this computer can reach it. Ctrl+C stops it.", flush=True)
         if a.open:
             webbrowser.open(url)
         server.serve_forever()

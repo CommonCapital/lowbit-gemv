@@ -83,7 +83,7 @@ lowbit chat
 lowbit serve --open
 ```
 
-`serve` answers at `http://127.0.0.1:8765`, on this computer only. Programs that speak the OpenAI chat
+`serve` opens the app at `http://127.0.0.1:8765/app.html`, on this computer only. The homepage is at `http://127.0.0.1:8765`. Programs that speak the OpenAI chat
 format can use `http://127.0.0.1:8765/v1`. The page's Connect tab has a ready message for Claude Code
 or Codex that does the whole installation.
 

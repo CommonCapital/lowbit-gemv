@@ -1,72 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>lowbit</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>lowbit: big AI, squeezed into your GPU</title>
+<meta name="description" content="lowbit makes language models smaller and runs them on your own NVIDIA GPU.">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="palette.css"><link rel="stylesheet" href="components.css"><link rel="stylesheet" href="app.css"></head><body>
-<a class="skip button" href="#main">Skip to content</a>
-<header class="app-header">
-  <a class="brand" href="#/"><svg class="buddy" id="mascot"></svg><b>lowbit</b></a>
-  <nav aria-label="Pages"><a href="#/">Memory</a><a href="#/models">Models</a><a href="#/chat">Chat</a><a href="#/connect">Connect</a></nav>
-  <button type="button" class="button quiet find" id="find">Search <kbd>Ctrl K</kbd></button>
-</header>
-<p class="preview" id="preview" hidden></p>
-<main id="main" tabindex="-1">
+<script>/* The app lived at this address before. */if(location.hash.startsWith('#/'))location.replace('app.html'+location.hash)</script>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="palette.css"><link rel="stylesheet" href="components.css"><link rel="stylesheet" href="home.css"></head><body>
+<a class="skip button" href="#race">Skip the animation</a>
+<header class="nav"><a class="brand" href="#top"><svg class="buddy"></svg><b>lowbit</b></a><nav aria-label="Sections"><a href="#race">Speed</a><a href="#squeeze">Accuracy</a><a href="#app">The app</a><a href="#ways">Get started</a></nav><a class="button" href="app.html">Open lowbit</a></header>
+<main>
+<div class="story" id="top"><div class="story-view">
+  <canvas tabindex="0" role="application" id="gpu" aria-label="The memory of a graphics card, with a language model inside. Arrow keys turn it, Home resets it."></canvas>
+  <div class="beat hero" data-on><h1>Big AI, squeezed into your GPU.</h1><p>lowbit makes a language model less than a third of its size, then runs it on your own NVIDIA graphics card.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div><p class="cue">Scroll to see the squeeze. Drag to turn the memory, or tap a cell.</p></div>
+  <div class="told"><div class="beats">
+      <div class="beat"><h2>The original does not fit.</h2><p>Every weight in the model takes 16 bits. With a conversation and your screen, an 8 GB card runs out of room.</p></div>
+      <div class="beat"><h2>So squeeze every weight.</h2><p>lowbit rounds 16 bits down to about 4, and picks the rounding that hurts the model least.</p></div>
+      <div class="beat"><h2>Now it fits, and it is quick.</h2><p>The GPU crosses the whole model for each word piece it writes. Less model, shorter trip. <a class="link" href="#race">See&nbsp;the&nbsp;race</a></p></div></div>
+    <div class="ask glass"><p>Does Qwen3 4B fit in 8 GB?</p><output id="answer">Yes</output></div>
+    <div class="meter glass"><div><span>Bits a weight <b id="bits-now"></b></span><span>Model <b id="size-now"></b></span></div><svg viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true"><polyline id="all"/><polyline id="done" class="done"/></svg><small id="meter-source"></small></div>
+  </div></div></div>
 
-<section data-page="/" aria-labelledby="fit-title">
-  <div class="bench">
-    <div class="plan">
-      <h1 id="fit-title" aria-live="polite"></h1>
-      <p id="fit-text"></p>
-      <h2 class="small-title" id="bits-title">Weight size</h2>
-      <div class="segments" id="bits" aria-labelledby="bits-title"></div>
-      <p class="hint" id="bits-hint" aria-live="polite"></p>
-      <div class="actions"><button type="button" class="button big" id="start"></button><a class="button big quiet" href="#/models">Change model</a></div>
-      <p class="hint" id="start-hint" role="status"></p>
-    </div>
-    <div class="board">
-      <canvas tabindex="0" role="application" id="board" aria-describedby="board-help"></canvas>
-      <p class="sr" id="board-help">Arrow keys turn the board, Home resets it.</p>
-      <div class="board-read"><div><output id="speed"></output><span id="speed-label"></span></div><p id="written" aria-hidden="true"></p></div>
-      <div class="board-foot"><ul class="legend"><li data-kind="weights">Model</li><li data-kind="context">Conversation</li><li data-kind="kept">Kept free</li></ul><button type="button" class="button quiet" id="pause"></button></div>
-      <p class="hint" id="cell" aria-live="polite"></p>
-    </div>
-  </div>
-  <div class="wrap"><nav class="steps" id="steps" aria-label="What will start"></nav></div>
-  <div class="band"><div class="wrap split tune">
-    <div><h2>Share the memory.</h2><p>Whatever the model does not use can remember your conversation. </p></div>
-    <div class="sliders">
-      <label for="ctx">Conversation length <output id="ctx-out" for="ctx"></output></label><input type="range" id="ctx" min="0" max="5" step="1">
-      <label for="keep">Kept free for your screen and games <output id="keep-out" for="keep"></output></label><input type="range" id="keep" min="0" max="3" step="0.25">
-      <p id="left" role="status"></p>
-    </div>
-  </div></div>
-  <div class="wrap trade"><div class="lead"><h2>Smaller is faster. Too small is wrong.</h2><p id="trade-text"></p></div>
-    <div class="content table-box" tabindex="0" role="region" aria-label="Comparison of weight sizes"><table><thead><tr><th scope="col">Weights</th><th scope="col">Memory</th><th scope="col">Speed, at most</th><th scope="col">Lost accuracy</th><th scope="col">Good for</th></tr></thead><tbody id="trade"></tbody></table></div>
-    <p class="fine" id="trade-source"></p></div>
-</section>
+<section id="race"><div class="section"><div class="lead"><h2>Same GPU. Same model. Less waiting.</h2><p>Each one writes 512 tokens, about 380 words. You are watching it at real speed.</p></div>
+  <div class="tabs" id="race-size" role="group" aria-label="Weight size"><button type="button" aria-pressed="true">4-bit</button><button type="button" aria-pressed="false">3-bit</button></div>
+  <div class="race" id="lanes"></div>
+  <button type="button" class="button quiet" id="again">Race again</button>
+  <p class="fine">Qwen3 4B Base on a Tesla T4, 28 December 2026, against llama.cpp commit 6a1e889f. We ran two rounds and show the closer one. lowbit ran first in each round, which may help it. No laptop GPU has been tested yet, and this does not cover reading long prompts.</p></div></section>
 
-<section data-page="/models" hidden aria-labelledby="models-title"><div class="wrap page">
-  <div class="lead"><h1 id="models-title">What fits in your GPU?</h1><p id="models-text"></p></div>
-  <ul class="content model-list" id="models"></ul>
-  <p class="fine">Sizes are calculated from each model's published dimensions. The text generator in this project runs Qwen3 models that share one table for input and output words.</p></div>
-</section>
+<section class="band" id="squeeze"><div class="section"><div class="lead"><h2>How far would you squeeze?</h2><p>Smaller is faster, but the model starts to guess worse. Choose a size and a kind of text.</p></div>
+  <div class="content toy"><div><h3 id="size-name">Weight size</h3><div class="segments" id="size" aria-labelledby="size-name"></div><h3 id="text-name">What it reads</h3><div class="segments" id="text" aria-labelledby="text-name"></div></div>
+  <div><div class="track"><svg class="buddy" id="judge"></svg></div><p class="score"><output class="big-number" id="loss"></output><br><span id="loss-label"></span></p><p id="verdict" aria-live="polite"></p></div></div>
+  <p class="fine">Rise in perplexity of Qwen3 4B Base over the 16-bit original: how much worse it predicts the next word. Lower is better. Python and JavaScript rest on only 15 and 17 test passages. The llama.cpp formats are q4_K, q3_K and q2_K, used on every layer.</p></div></section>
 
-<section data-page="/chat" hidden aria-labelledby="chat-title"><div class="wrap page chat-page">
-  <h1 id="chat-title">Chat</h1><p id="chat-text"></p>
-  <ol class="chat" id="chat" aria-live="polite"></ol>
-  <form id="ask"><label for="message">Your message</label><textarea class="field" id="message" rows="3"></textarea><div class="actions"><button class="button" id="send">Send</button><button type="button" class="button quiet" id="stop" hidden>Stop writing</button><button type="button" class="button quiet" id="new" hidden>New chat</button></div><p class="hint" id="ask-hint" role="status"></p></form></div>
-</section>
+<section class="center" id="app"><div class="section"><div class="lead"><h2>Know before you load.</h2><p>See what fits in your card, how fast it could be, and what you give up.</p></div>
+  <div class="tabs" id="views" role="group" aria-label="Screens"><button type="button" aria-pressed="true">Memory</button><button type="button" aria-pressed="false">Models</button><button type="button" aria-pressed="false">Connect</button></div>
+  <div class="stage"><a class="screen" href="app.html" id="screen"><img src="shot-memory.jpg" width="1740" height="1088" alt=""></a></div><p class="shown" id="shown" aria-live="polite"></p><p class="fine">Real screenshots, in planning mode with an example GPU.</p></div></section>
 
-<section data-page="/connect" hidden aria-labelledby="connect-title">
-  <div class="wrap page"><div class="lead"><h1 id="connect-title">Connect a GPU.</h1><p id="connect-text"></p></div>
-    <div class="content picker"><div><h2 class="small-title" id="gpus-title"></h2><div class="options" id="gpus" aria-labelledby="gpus-title"></div></div>
-      <div class="card" id="engine"></div></div></div>
-  <div class="band"><div class="wrap page split"><div><h2>The GPU is in another computer?</h2><p>Open a private tunnel to it. This page then talks to that machine, and nothing is opened to the internet.</p></div>
-    <div class="sheet"><header><span>In a terminal on this computer</span><button type="button" class="button quiet" id="copy-ssh">Copy</button></header><div class="ssh"><label for="host">User and address</label><input class="field" id="host" placeholder="you@192.168.1.20" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="hint" id="host-hint" role="status"></p></div><pre id="ssh"></pre></div></div></div>
-  <div class="wrap page"><div class="lead"><h2>Let your coding agent set it up.</h2><p>Paste this into the agent, inside a copy of the project.</p></div>
-    <div class="content picker"><div class="options" id="agents" aria-label="Agent"></div><div class="sheet"><header><span id="agent-file"></span><button type="button" class="button quiet" id="copy-agent">Copy</button></header><pre id="agent-text" tabindex="0"></pre></div></div></div>
-</section>
+<section class="band" id="ways"><div class="section"><div class="lead"><h2>Three ways in.</h2><p>They all use the same engine, on your computer.</p></div>
+  <div class="content picker"><div class="options" id="way" role="radiogroup" aria-label="How you want to use it"></div>
+  <div class="sheet"><header><span id="way-title"></span><button type="button" class="button quiet" id="copy">Copy</button></header><pre id="commands" tabindex="0"></pre></div></div></div></section>
+
+<section class="accent-field" id="start"><div class="section split"><div><h2>Start with the card you already have.</h2></div><div><p>You need an NVIDIA GPU, the CUDA Toolkit and Python 3.9 or newer. Making the 4B model took 24 minutes and 10 GB of memory on a Tesla T4. After that it needs about 3 GB to run.</p><div class="actions"><a class="button big" href="app.html">Open lowbit</a><a class="button big quiet" href="#ways">Get started</a></div></div></div></section>
 </main>
-<footer class="wrap foot"><span>Runs on your computer. Nothing is sent anywhere else.</span></footer>
-<dialog id="palette" aria-label="Search"><input class="field" id="query" type="search" role="combobox" aria-expanded="true" aria-controls="found" placeholder="Page, model or weight size" aria-label="Search pages, models and weight sizes" autocomplete="off"><ul id="found" role="listbox" aria-label="Results"></ul></dialog>
-<script src="kit.js"></script><script src="engine.js"></script><script src="app.js"></script>
+<footer class="footer"><canvas class="dot-word"></canvas><div><span>Your conversations stay on your computer.</span><a class="link" href="#top">Back to top</a></div></footer>
+<script src="kit.js"></script><script src="facts.js"></script><script src="board.js"></script><script src="home.js"></script>
 </body></html>

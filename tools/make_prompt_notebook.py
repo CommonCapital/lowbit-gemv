@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ["pyproject.toml", "README.md", *(str(p.relative_to(ROOT)) for d, g in (("lowbit", "*.py"), ("include", "*.cuh"), ("ui", "*.*"))
-                                          for p in sorted((ROOT / d).glob(g))),
+                                          for p in sorted((ROOT / d).glob(g)) if p.suffix != ".jpg"),
          "run/qwen.cu", "tests/emu_test.cu", "tests/test_engine.py", "tests/fake_runner.py"]
 ap = argparse.ArgumentParser()
 ap.add_argument("--smoke", action="store_true")

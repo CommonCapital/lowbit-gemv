@@ -35,6 +35,12 @@ function drag(element,{turn,tap,home,changed}){
   return {held:()=>!!from,/** Call each frame. True while it still coasts. */glide(){if(from||Math.abs(vx)+Math.abs(vy)<.05)return false;vx*=.94;vy*=.94;turn(vx,vy);return true}}
 }
 
+/** The character's body on a canvas: a chip with three legs on each side, 2r wide. */
+function drawChip(pen,x,y,r,{fill,legs,edge}){
+  const b=r*.8;pen.fillStyle=legs
+  for(const i of [-1,0,1])for(const s of [-1,1]){pen.fillRect(x+i*b*.56-r*.1,s>0?y+b-1:y-r*1.04,r*.2,r*.24+1);pen.fillRect(s>0?x+b-1:x-r*1.04,y+i*b*.56-r*.1,r*.24+1,r*.2)}
+  pen.fillStyle=fill;pen.beginPath();pen.roundRect(x-b,y-b,2*b,2*b,r*.26);pen.fill();pen.strokeStyle=edge;pen.lineWidth=r*.1;pen.stroke()
+}
 /** Eyes and mouth on a canvas object. mood: 0 worried, 1 happy. */
 function drawFace(pen,x,y,r,{look,mood=.7,blink,ink}){
   const dx=look?look[0]-x:0,dy=look?look[1]-y:r,far=Math.hypot(dx,dy)||1,t=Math.min(1,far/120)*r,a=x+dx/far*t*.34,b=y+dy/far*t*.28-r*.06
@@ -49,7 +55,7 @@ addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY];looking||=reque
 /** Fill <svg class="buddy" data-mood=".7"> with the character. Call again to change its mood. */
 function buddy(svg,mood=Number(svg.dataset.mood??.7)){
   svg.setAttribute('viewBox','0 0 40 40');svg.setAttribute('aria-hidden','true');watching.add(svg)
-  svg.innerHTML=`<circle cx="20" cy="20" r="18" fill="var(--face)"/><circle cx="14" cy="12" r="5" fill="#fff" opacity=".7"/><g class="face">${mood>.9?'<path class="line" d="M11 19q3.5-5 7 0M22 19q3.5-5 7 0"/>':'<g class="eyes"><ellipse cx="14.5" cy="18" rx="2.2" ry="3.6"/><ellipse cx="25.5" cy="18" rx="2.2" ry="3.6"/></g>'}<path class="line" d="${mood>.6?'M15.5 25q4.5 4.5 9 0':mood>.3?'M16 27h8':'M16 28.5q4-3.5 8 0'}"/></g>`
+  svg.innerHTML=`<path d="M11 1v38M20 1v38M29 1v38M1 11h38M1 20h38M1 29h38" stroke="var(--accent)" stroke-width="3.4"/><rect x="5" y="5" width="30" height="30" rx="5" fill="var(--face)"/><g class="face">${mood>.9?'<path class="line" d="M11 19q3.5-5 7 0M22 19q3.5-5 7 0"/>':'<g class="eyes"><ellipse cx="14.5" cy="18" rx="2.2" ry="3.6"/><ellipse cx="25.5" cy="18" rx="2.2" ry="3.6"/></g>'}<path class="line" d="${mood>.6?'M15.5 25q4.5 4.5 9 0':mood>.3?'M16 27h8':'M16 28.5q4-3.5 8 0'}"/></g>`
 }
 
 /** Mark an element with data-seen the first time it comes into view. */
@@ -89,5 +95,5 @@ function dotWord(canvas,text){
 }
 /** Mark the menu link of the section in the middle of the screen. */
 function spy(nav){const links=[...nav.querySelectorAll('a[href^="#"]')],o=new IntersectionObserver(all=>{for(const e of all)if(e.isIntersecting)for(const a of links)a.hash==='#'+e.target.id?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current')},{rootMargin:'-45% 0px -50%'});document.querySelectorAll('main>[id]').forEach(e=>o.observe(e))}
-window.kit={still,clamp,smooth,token,paint,loop,progress,show,drag,drawFace,buddy,seen,copy,radios,dotWord,spy}
+window.kit={still,clamp,smooth,token,paint,loop,progress,show,drag,drawChip,drawFace,buddy,seen,copy,radios,dotWord,spy}
 })()

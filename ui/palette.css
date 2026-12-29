@@ -4,5 +4,6 @@
   --canvas:#0E1422;
   --surface:#1A2337;
   --accent:#F08A55;
+  --face:color-mix(in srgb,var(--accent) 58%,white); /* the character is a copper chip */
   --good:#7FD6A4;--warn:#F3DC6B;--bad:#FF9CC4;
 }

@@ -93,7 +93,7 @@ class Test(unittest.TestCase):
         status, page = self.call("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"lowbit", page)
-        for path in ("/app.js", "/engine.js", "/app.css"):
+        for path in ("/app.html", *("/" + f.name for f in (Path(__file__).resolve().parent.parent / "ui").iterdir() if f.name[0] != ".")):
             self.assertEqual(self.call("GET", path)[0], 200)
         for path in ("/../README.md", "/%2e%2e/README.md", "/nothing", "/lowbit/engine.py"):
             self.assertEqual(self.call("GET", path)[0], 404)
